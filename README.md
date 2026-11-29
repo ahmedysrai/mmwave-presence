@@ -41,6 +41,13 @@ noise 1.0, both detect 51 people there, but at 3.0 the fixed threshold
 fires on all 100 empty rooms while CFAR fires on none and still finds 12
 people. CFAR on energy passes fans just as the energy check does.
 
+The breathing rate comes from the unwrapped phase of the strongest
+moving range bin (`vitals.breathing_rate_hz`). At noise 0.1 it is within
+1 breath a minute of the simulated rate for all 100 people, at 0.3 for
+86. At 1.0 it holds for only half of the people CFAR detects, and the
+wrong estimates sit at the bottom of the band, which looks like noise
+slipping the unwrapped phase by 2 pi. NOTES.md has the table.
+
 ```
 pip install -e .[dev]
 pytest
@@ -50,6 +57,7 @@ python experiments/low_band.py            # about 70 s
 python experiments/low_band.py --empty 1000 --quantile 0.99   # about 2 min
 python experiments/low_band.py --empty 1000 --quantile 0.99 --pool 8
 python experiments/cfar_range.py          # about 45 s
+python experiments/breathing_rate.py      # about 15 s
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

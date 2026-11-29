@@ -415,3 +415,44 @@ CFAR does nothing about the fan (15 at 1.0, 99 at 0.3, where it is
 strong enough to stand out). It looks at energy only; the low-band score
 is what separates the fan by its spectrum. The two can go together:
 the score already divides by a spread taken from neighbouring range bins.
+
+## 2026-11-29
+
+Breathing rate (`vitals.breathing_rate_hz`): unwrapped phase of one range
+bin, a straight line taken off, Hann, peak of an 8192 point FFT in
+0.1-0.7 Hz. Noise-free it lands within 0.005 Hz. Taking off only the mean
+instead of a line was fine for 3 mm breathing under a 2 cm lean, but with
+1 mm at 0.12 Hz the ramp pulled the peak to 0.10 Hz, so the line stays.
+
+`experiments/breathing_rate.py`: the bin beyond 0.5 m with the most motion
+energy is taken as the chest, the rate read there and compared with the
+simulated one. 100 windows per row; "chest" is the share where that bin
+is within 1.5 bins of the true range, then the median absolute error and
+the share within 1 breath a minute:
+
+    scene   noise  windows     n  chest  med bpm  <=1bpm
+    person    0.1  all       100    1.00     0.04    1.00
+    person    0.3  all       100    1.00     0.06    0.86
+    person    1.0  all       100    0.61     6.67    0.28
+    person    1.0  CFAR       51    1.00     0.64    0.53
+    person    3.0  CFAR       12    0.83     5.39    0.25
+    pet       0.1  all       100    1.00     0.07    0.64
+    pet       0.3  CFAR       53    1.00    17.92    0.40
+    pet       1.0  CFAR        9    1.00    20.17    0.00
+
+(CFAR counts match the cfar_range.py table, same seeds.) Where the bin is
+right and the rate wrong, the estimate nearly always sits at 0.10 Hz,
+the bottom of the band. Guess: noise flips the phase past pi between
+frames, unwrap adds a 2 pi step each time, and the steps add up to a
+random walk whose spectrum rises towards 0 Hz. A quick check outside the
+repo supports it: the failing windows have a median of 120-150 frame to
+frame steps over pi/2 (of 399), the good ones 3-87. Reading the rate from
+the wrapped phase difference angle(x[n] x*[n-1]) instead, where a slip
+is one spike and not a step, did better in that check (people at noise
+0.3: 86 -> 91 of 100; pets at 0.1: 64 -> 76) but not enough to fix it.
+
+The real limit is per-frame SNR in the chest bin: a pet at 4-5 m is under
+the noise in one chirp even at noise 0.1. The chest signal sits below
+about 4 Hz (2026-11-22) while the frame rate is 20 Hz, so low-pass
+filtering the complex slow-time series before taking the phase should
+gain about 2.5x in SNR. That is the next thing to try.
