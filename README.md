@@ -46,7 +46,9 @@ moving range bin (`vitals.breathing_rate_hz`). At noise 0.1 it is within
 1 breath a minute of the simulated rate for all 100 people, at 0.3 for
 86. At 1.0 it holds for only half of the people CFAR detects, and the
 wrong estimates sit at the bottom of the band, which looks like noise
-slipping the unwrapped phase by 2 pi. NOTES.md has the table.
+slipping the unwrapped phase by 2 pi. Low-passing the chest bin at 4 Hz
+before reading the phase raises that to 78 %, and pets at noise 0.3
+from 40 % to 68 %. NOTES.md has the tables.
 
 ```
 pip install -e .[dev]
@@ -58,6 +60,7 @@ python experiments/low_band.py --empty 1000 --quantile 0.99   # about 2 min
 python experiments/low_band.py --empty 1000 --quantile 0.99 --pool 8
 python experiments/cfar_range.py          # about 45 s
 python experiments/breathing_rate.py      # about 15 s
+python experiments/breathing_rate.py --lowpass 2
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

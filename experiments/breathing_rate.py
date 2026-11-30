@@ -7,10 +7,13 @@ the rate from its phase. Printed per noise level: how often that bin is
 within one bin of the true chest range, the median absolute error, and
 the share of windows within 1 breath per minute (1/60 Hz). The same is
 given for the windows CFAR over range (cfar_range.py defaults) flags, which
-is where a rate would be reported.
+is where a rate would be reported. The last two columns repeat the error
+with the slow-time series low-passed at --lowpass Hz before the phase is
+read.
 
     python experiments/breathing_rate.py
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 300
+    python experiments/breathing_rate.py --lowpass 3
 """
 
 import argparse
@@ -28,8 +31,9 @@ R_MIN_M = 0.5
 N_FRAMES = 400
 
 
-def trial(cfg, kind, noise_std, rng, window_pfa=0.01):
-    """(true range m, true rate Hz, estimate Hz, chosen bin m, CFAR fired)."""
+def trial(cfg, kind, noise_std, rng, lowpass_hz, window_pfa=0.01):
+    """(true range m, true rate Hz, estimate Hz, chosen bin m, CFAR fired,
+    estimate Hz after the low-pass)."""
     # scene_targets draws range then rate first for a person or pet
     peek = np.random.default_rng()
     peek.bit_generator.state = rng.bit_generator.state
@@ -48,19 +52,22 @@ def trial(cfg, kind, noise_std, rng, window_pfa=0.01):
     k = np.argmax(p)
     first = np.flatnonzero(far)[0]
     est_hz = breathing_rate_hz(X, first + k, cfg.frame_period_s)
+    lp_hz = breathing_rate_hz(X, first + k, cfg.frame_period_s, lowpass_hz=lowpass_hz)
     fired = ca_cfar(p, 16, 2, window_pfa / len(p), n_looks=N_FRAMES - 1).any()
-    return r0_m, rate_hz, est_hz, range_axis_m(cfg)[first + k], fired
+    return r0_m, rate_hz, est_hz, range_axis_m(cfg)[first + k], fired, lp_hz
 
 
 def summary(rows, bin_m):
     if len(rows) == 0:
         return "   none"
-    r0, rate, est, r_bin, _ = rows.T
+    r0, rate, est, r_bin, _, lp = rows.T
     err_bpm = 60 * np.abs(est - rate)
+    lp_bpm = 60 * np.abs(lp - rate)
     on_chest = np.abs(r_bin - r0) <= 1.5 * bin_m
     return (
         f"{len(rows):4d}  {on_chest.mean():6.2f}  {np.median(err_bpm):7.2f}"
-        f"  {(err_bpm <= 1).mean():6.2f}"
+        f"  {(err_bpm <= 1).mean():6.2f}  {np.median(lp_bpm):7.2f}"
+        f"  {(lp_bpm <= 1).mean():6.2f}"
     )
 
 
@@ -68,15 +75,22 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--trials", type=int, default=100)
     ap.add_argument("--noise", type=float, nargs="+", default=[0.1, 0.3, 1.0, 3.0])
+    ap.add_argument("--lowpass", type=float, default=4.0, help="Hz")
     args = ap.parse_args()
     cfg = ChirpConfig()
     bin_m = range_resolution_m(cfg.bandwidth_hz)
-    print("scene   noise  windows     n  chest  med bpm  <=1bpm")
+    print(
+        "scene   noise  windows     n  chest  med bpm  <=1bpm"
+        f"  low-passed at {args.lowpass:g} Hz"
+    )
     for kind in ("person", "pet"):
         for noise_std in args.noise:
             rng = np.random.default_rng(TEST_SEED[kind])
             rows = np.array(
-                [trial(cfg, kind, noise_std, rng) for _ in range(args.trials)]
+                [
+                    trial(cfg, kind, noise_std, rng, args.lowpass)
+                    for _ in range(args.trials)
+                ]
             )
             for name, sel in [("all", slice(None)), ("CFAR", rows[:, 4] > 0)]:
                 print(

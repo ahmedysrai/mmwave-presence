@@ -456,3 +456,42 @@ the noise in one chirp even at noise 0.1. The chest signal sits below
 about 4 Hz (2026-11-22) while the frame rate is 20 Hz, so low-pass
 filtering the complex slow-time series before taking the phase should
 gain about 2.5x in SNR. That is the next thing to try.
+
+## 2026-11-30
+
+Low-pass before the phase (`vitals.chest_phase_rad(..., lowpass_hz=)`):
+4th order Butterworth on the complex slow-time series of the chest bin,
+run forwards and backwards. On a clean 10 mm, 0.33 Hz breath a 4 Hz cut
+keeps the phase swing to within 0.01 %, 3 Hz keeps 76 % and 2 Hz 49 %.
+Filtering the unwrapped phase instead of the complex series does not
+help, since the slips are already in it: done as a deliberate break, it
+fails both new tests.
+
+The docstring of chest_phase_rad said 8 mm at 0.33 Hz turns 0.1 rad per
+frame. It is about 1.1: the phase swings +-10.3 rad, so its peak rate is
+10.3 x 2 pi x 0.33 = 21 rad/s, over 20 frames a second. Clean breathing
+still unwraps, but a deep breath leaves only about 2 rad of margin to pi.
+
+`experiments/breathing_rate.py` now prints the low-passed error next to
+the plain one, same windows and seeds (the plain columns match the 11-29
+table). CFAR windows only, 100 trials per row, share within 1 breath a
+minute, plain then low-passed:
+
+    scene   noise     n  plain   2 Hz   3 Hz   4 Hz   6 Hz
+    person    0.3    99   0.87   0.90   0.98   0.97   0.94
+    person    1.0    51   0.53   0.71   0.80   0.78   0.73
+    pet       0.1    99   0.65   0.87   0.85   0.74   0.73
+    pet       0.3    53   0.40   0.83   0.62   0.68   0.51
+    pet       1.0     9   0.00   0.33   0.22   0.00   0.00
+
+People do best at 3-4 Hz, pets at 2 Hz. A cut below a person's spread
+shrinks the swing but hardly moves the spectral peak, which is why 2 Hz
+still helps people. At noise 3.0 (12 people) 4 Hz takes 0.25 to 0.42;
+the other cuts were not run there. The default stays at 4 Hz, which leaves the deepest
+simulated breath intact. A pet breathes 1-3 mm, so its spread is under
+2 Hz and a lower cut costs it nothing; choosing the cut per bin from the
+measured spread is an option.
+
+Pets at noise 0.1 are still off by more than 1 bpm in a quarter of the
+windows at 4 Hz and 13-15 % at 2-3 Hz. Whether those are the far pets
+(4-5 m) with slips left, or something else, is not yet looked at.
