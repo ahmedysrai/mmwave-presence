@@ -49,3 +49,34 @@ def test_slow_drift_does_not_take_the_peak():
     X = chest_profiles(cfg, r)
     est = breathing_rate_hz(X, chest_bin(cfg, 2.5), cfg.frame_period_s)
     assert est == pytest.approx(0.12, abs=0.005)
+
+
+def test_lowpass_keeps_the_deepest_breath():
+    # 10 mm at 0.33 Hz, the top of the person range, spreads to about
+    # 4.3 Hz (NOTES 11-22). A 4 Hz cut keeps the swing; 2 Hz halves it.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    r = breathing_range_m(t, 2.5, 0.33, 0.010)
+    X = chest_profiles(cfg, r)
+    b = chest_bin(cfg, 2.5)
+    plain = np.ptp(chest_phase_rad(X, b))
+    kept = np.ptp(chest_phase_rad(X, b, cfg.frame_period_s, lowpass_hz=4.0))
+    assert kept == pytest.approx(plain, rel=0.01)
+    cut = np.ptp(chest_phase_rad(X, b, cfg.frame_period_s, lowpass_hz=2.0))
+    assert cut < 0.6 * plain
+
+
+def test_lowpass_rescues_noisy_windows():
+    # At this noise the unwrapped phase slips in about half the windows.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    r = breathing_range_m(t, 2.5, 0.25, 0.006)
+    b = chest_bin(cfg, 2.5)
+    hits = {None: 0, 4.0: 0}
+    for seed in range(40):
+        X = chest_profiles(cfg, r, noise_std=16.0, seed=seed)
+        for lp in hits:
+            est = breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz=lp)
+            hits[lp] += abs(est - 0.25) <= 1 / 60
+    assert hits[None] <= 30
+    assert hits[4.0] >= 35
