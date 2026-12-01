@@ -48,7 +48,11 @@ moving range bin (`vitals.breathing_rate_hz`). At noise 0.1 it is within
 wrong estimates sit at the bottom of the band, which looks like noise
 slipping the unwrapped phase by 2 pi. Low-passing the chest bin at 4 Hz
 before reading the phase raises that to 78 %, and pets at noise 0.3
-from 40 % to 68 %. NOTES.md has the tables.
+from 40 % to 68 %. Pets do better with a 2 Hz cut, which is too narrow
+for a deep person breath, so `lowpass_hz="auto"` sets the cut in each
+window from how far the chest bin spreads in Doppler: 82 % of people at
+1.0 and 79 % of pets at 0.3. NOTES.md has the tables, also on windows the
+auto cut was not tuned on.
 
 ```
 pip install -e .[dev]
@@ -61,6 +65,7 @@ python experiments/low_band.py --empty 1000 --quantile 0.99 --pool 8
 python experiments/cfar_range.py          # about 45 s
 python experiments/breathing_rate.py      # about 15 s
 python experiments/breathing_rate.py --lowpass 2
+python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

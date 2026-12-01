@@ -495,3 +495,44 @@ measured spread is an option.
 Pets at noise 0.1 are still off by more than 1 bpm in a quarter of the
 windows at 4 Hz and 13-15 % at 2-3 Hz. Whether those are the far pets
 (4-5 m) with slips left, or something else, is not yet looked at.
+
+## 2026-12-01
+
+Cut chosen per window from the chest bin's own Doppler spread
+(`vitals.doppler_spread_hz`, `lowpass_hz="auto"`). The spread is the
+|f_d| below which 95 % of the bin's power lies, after taking off the
+slow-time mean and the flat floor seen above 6 Hz. On clean breaths it
+sits just under Carson's (beta + 1) f with beta = 2 pi d / lambda: 4.30
+against 4.59 Hz for 10 mm at 0.33 Hz, 0.65 against 0.76 Hz for 1 mm at
+0.33 Hz. In the test setup (unit amplitude at 2.5 m) at noise 16, where
+the unwrapped phase slips in about half the windows, the median over 10
+windows barely moves, but single windows reach 3.4-4 Hz for the 1-4 mm
+breaths.
+
+The cut is 1.5 times the spread, kept within 1.5-4 Hz. I picked those
+three numbers from nine combinations (margin 1, 1.25, 1.5; floor 1, 1.5,
+2 Hz) on the same CFAR windows as the 11-30 table, so that table flatters
+it. To check, `--seed-offset 777 --trials 200` runs windows the choice
+never saw. Share within 1 breath a minute, CFAR windows:
+
+    scene   noise     n  plain   2 Hz   4 Hz   auto
+    default seeds, 100 trials
+    person    0.3    99   0.87   0.90   0.97   0.98
+    person    1.0    51   0.53   0.71   0.78   0.82
+    pet       0.1    99   0.65   0.87   0.74   0.85
+    pet       0.3    53   0.40   0.83   0.68   0.79
+    seed offset 777, 200 trials
+    person    0.3   200   0.81   0.89   0.95   0.96
+    person    1.0    95   0.54   0.65   0.83   0.85
+    pet       0.1   196   0.60   0.89   0.79   0.88
+    pet       0.3    98   0.30   0.76   0.60   0.74
+
+On the unseen windows the auto cut is as good as or a little better than
+4 Hz for people and within 1-2 windows of 2 Hz for pets, without being
+told which it is looking at. It does not beat the best fixed cut for
+either; what it buys is not having to choose one. At noise 3.0 (12
+people) it gets 0.58 against 0.42 at 4 Hz, too few windows to lean on.
+
+The spread estimate itself could be a feature for the classifier: a pet
+breath (1-3 mm) spreads less than a person's (4-10 mm) at the same rate.
+Not tried yet.
