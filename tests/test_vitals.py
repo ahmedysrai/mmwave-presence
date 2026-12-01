@@ -4,7 +4,12 @@ import pytest
 from mmpresence.fmcw import C_MPS, range_resolution_m
 from mmpresence.rangeproc import range_fft
 from mmpresence.sim import ChirpConfig, breathing_range_m, if_frames
-from mmpresence.vitals import breathing_rate_hz, chest_phase_rad
+from mmpresence.vitals import (
+    auto_lowpass_hz,
+    breathing_rate_hz,
+    chest_phase_rad,
+    doppler_spread_hz,
+)
 
 
 def chest_profiles(cfg, r_m, noise_std=0.0, seed=0):
@@ -80,3 +85,61 @@ def test_lowpass_rescues_noisy_windows():
             hits[lp] += abs(est - 0.25) <= 1 / 60
     assert hits[None] <= 30
     assert hits[4.0] >= 35
+
+
+@pytest.mark.parametrize(
+    "depth_m, rate_hz", [(0.010, 0.33), (0.004, 0.20), (0.002, 0.50), (0.001, 0.33)]
+)
+def test_spread_follows_carson(depth_m, rate_hz):
+    # One-sided Carson bandwidth (beta + 1) f with beta = 2 pi d / lambda,
+    # the peak phase deviation. Carson takes in about 98 % of the power,
+    # the estimate 95 %, so it comes out a little under.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    r = breathing_range_m(t, 2.5, rate_hz, depth_m)
+    X = chest_profiles(cfg, r)
+    lam_m = C_MPS / (cfg.fc_hz + cfg.bandwidth_hz / 2)
+    carson_hz = (2 * np.pi * depth_m / lam_m + 1) * rate_hz
+    spread = doppler_spread_hz(X, chest_bin(cfg, 2.5), cfg.frame_period_s)
+    assert 0.8 * carson_hz <= spread <= carson_hz
+
+
+def test_spread_ignores_the_noise_floor():
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    r = breathing_range_m(t, 2.5, 0.20, 0.004)
+    b = chest_bin(cfg, 2.5)
+    clean = doppler_spread_hz(chest_profiles(cfg, r), b, cfg.frame_period_s)
+    noisy = [
+        doppler_spread_hz(chest_profiles(cfg, r, 4.0, seed), b, cfg.frame_period_s)
+        for seed in range(10)
+    ]
+    assert np.median(noisy) == pytest.approx(clean, abs=0.1)
+
+
+def test_auto_lowpass_stays_in_its_limits():
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    b = chest_bin(cfg, 2.5)
+    deep = chest_profiles(cfg, breathing_range_m(t, 2.5, 0.33, 0.010))
+    shallow = chest_profiles(cfg, breathing_range_m(t, 2.5, 0.33, 0.001))
+    mid = chest_profiles(cfg, breathing_range_m(t, 2.5, 0.20, 0.004))
+    assert auto_lowpass_hz(deep, b, cfg.frame_period_s) == 4.0
+    assert auto_lowpass_hz(shallow, b, cfg.frame_period_s) == 1.5
+    assert 1.5 < auto_lowpass_hz(mid, b, cfg.frame_period_s) < 4.0
+    for X, rate_hz in [(deep, 0.33), (shallow, 0.33), (mid, 0.20)]:
+        est = breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto")
+        assert est == pytest.approx(rate_hz, abs=0.005)
+
+
+def test_spread_ignores_a_static_return_in_the_bin():
+    # A strong static reflector at the chest range only adds a 0 Hz line.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    r = breathing_range_m(t, 2.5, 0.20, 0.004)
+    b = chest_bin(cfg, 2.5)
+    ranges = np.vstack([r, np.full_like(r, 2.5)])
+    amps = np.array([[1.0], [10.0]])
+    X = range_fft(if_frames(cfg, ranges, amps, 0.0, np.random.default_rng(0)))
+    alone = doppler_spread_hz(chest_profiles(cfg, r), b, cfg.frame_period_s)
+    assert doppler_spread_hz(X, b, cfg.frame_period_s) == pytest.approx(alone)

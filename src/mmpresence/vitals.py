@@ -9,6 +9,12 @@ The phase is taken from the raw profile, without remove_static: taking off
 the slow-time mean of a signal whose phase swings by many radians would
 bend the phase, not remove clutter. A strong static return in the same bin
 would bend it too; that case is not handled here.
+
+How far the chest bin spreads in Doppler depends on the breath: the phase
+swing beta times the rate, plus the rate (Carson's rule), so from about
+0.8 Hz for a 1 mm pet breath to 4.6 Hz for a 10 mm person breath. A fixed
+low-pass cut is either too wide for the pet or too narrow for the person
+(NOTES 11-30); lowpass_hz="auto" sets it from the measured spread.
 """
 
 import numpy as np
@@ -36,6 +42,46 @@ def chest_phase_rad(profiles, bin_idx, frame_period_s=None, lowpass_hz=None):
     return np.unwrap(np.angle(x))
 
 
+def doppler_spread_hz(profiles, bin_idx, frame_period_s, fraction=0.95, floor_hz=6.0):
+    """|f_d| below which `fraction` of the bin's moving power lies, in Hz.
+
+    The slow-time mean is taken off first (wall, and the 0 Hz line of a
+    small swing), then the Hann power spectrum is folded onto |f_d|. The
+    mean power at |f_d| >= floor_hz is the noise floor and comes off every
+    bin, the same flat floor as doppler.low_band_excess. Returns inf when
+    nothing is left above the floor. With slips in the unwrapped phase this
+    still works, since it never unwraps.
+    """
+    x = profiles[:, bin_idx]
+    x = x - x.mean()
+    n = len(x)
+    power = np.abs(np.fft.fft(x * np.hanning(n))) ** 2
+    f_hz = np.abs(np.fft.fftfreq(n, frame_period_s))
+    order = np.argsort(f_hz, kind="stable")
+    f_hz, excess = f_hz[order], power[order] - power[f_hz >= floor_hz].mean()
+    below = f_hz < floor_hz
+    cum = np.cumsum(excess[below])
+    if cum[-1] <= 0:
+        return np.inf
+    return f_hz[below][np.argmax(cum >= fraction * cum[-1])]
+
+
+def auto_lowpass_hz(
+    profiles, bin_idx, frame_period_s, margin=1.5, lo_hz=1.5, hi_hz=4.0
+):
+    """Low-pass cut for chest_phase_rad from the bin's own Doppler spread.
+
+    margin times doppler_spread_hz, kept between lo_hz and hi_hz. The
+    Butterworth is already 3 dB down at its cut, hence the margin. hi_hz
+    keeps the deepest simulated breath (4.3 Hz at 95 %) almost whole; lo_hz
+    stops a noisy spread estimate from cutting into a pet's breath. The
+    three numbers were picked on the breathing_rate.py windows and checked
+    on other seeds (NOTES 12-01).
+    """
+    spread = doppler_spread_hz(profiles, bin_idx, frame_period_s)
+    return float(np.clip(margin * spread, lo_hz, hi_hz))
+
+
 def breathing_rate_hz(
     profiles,
     bin_idx,
@@ -51,8 +97,11 @@ def breathing_rate_hz(
     zero padding only interpolates the spectrum, the resolution is still
     1 / window length (0.05 Hz for 20 s). The default band covers 6 to 42
     breaths per minute, which takes in a resting adult and a cat.
-    lowpass_hz is passed on to chest_phase_rad.
+    lowpass_hz is passed on to chest_phase_rad; "auto" takes it from
+    auto_lowpass_hz.
     """
+    if lowpass_hz == "auto":
+        lowpass_hz = auto_lowpass_hz(profiles, bin_idx, frame_period_s)
     phi = chest_phase_rad(profiles, bin_idx, frame_period_s, lowpass_hz)
     n = len(phi)
     k = np.arange(n)
