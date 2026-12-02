@@ -6,6 +6,7 @@ from mmpresence.rangeproc import range_fft
 from mmpresence.sim import ChirpConfig, breathing_range_m, if_frames
 from mmpresence.vitals import (
     auto_lowpass_hz,
+    breath_depth_m,
     breathing_rate_hz,
     chest_phase_rad,
     doppler_spread_hz,
@@ -143,3 +144,48 @@ def test_spread_ignores_a_static_return_in_the_bin():
     X = range_fft(if_frames(cfg, ranges, amps, 0.0, np.random.default_rng(0)))
     alone = doppler_spread_hz(chest_profiles(cfg, r), b, cfg.frame_period_s)
     assert doppler_spread_hz(X, b, cfg.frame_period_s) == pytest.approx(alone)
+
+
+@pytest.mark.parametrize(
+    "depth_m, rate_hz", [(0.001, 0.50), (0.003, 0.35), (0.006, 0.25), (0.010, 0.20)]
+)
+def test_depth_of_clean_breathing(depth_m, rate_hz):
+    # Whole cycles of a cosine and no low-pass, so the detrend takes
+    # nothing off and 2 sqrt(2) std is exact; with lambda at fc it reads
+    # 2.5 % high.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    r = 2.5 + depth_m / 2 * np.cos(2 * np.pi * rate_hz * t)
+    X = chest_profiles(cfg, r)
+    est = breath_depth_m(X, chest_bin(cfg, 2.5), cfg, lowpass_hz=None)
+    assert est == pytest.approx(depth_m, rel=0.005)
+
+
+def test_depth_through_a_slow_lean():
+    # The 2 cm lean of test_slow_drift_does_not_take_the_peak is 10 times
+    # the breath; the detrend has to take it off before the std.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    r = breathing_range_m(t, 2.5, 0.25, 0.002) + 0.02 * t / t[-1]
+    X = chest_profiles(cfg, r)
+    est = breath_depth_m(X, chest_bin(cfg, 2.5), cfg)
+    assert est == pytest.approx(0.002, rel=0.05)
+
+
+def test_depth_in_noise_needs_the_lowpass():
+    # Noise adds its own phase variance and slips, so the depth reads
+    # high. At this level (the one of test_lowpass_rescues_noisy_windows)
+    # the raw phase puts a 3 mm breath at about 5.5 mm, deeper than a
+    # person's 4 mm; with the auto cut the medians stay within 1.5x.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    b = chest_bin(cfg, 2.5)
+    med = {}
+    for depth_m in (0.003, 0.004):
+        r = breathing_range_m(t, 2.5, 0.33, depth_m)
+        est = [
+            breath_depth_m(chest_profiles(cfg, r, 16.0, s), b, cfg) for s in range(20)
+        ]
+        med[depth_m] = np.median(est)
+        assert depth_m < med[depth_m] < 1.5 * depth_m
+    assert med[0.003] < med[0.004]

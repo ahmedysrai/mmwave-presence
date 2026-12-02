@@ -20,6 +20,8 @@ low-pass cut is either too wide for the pet or too narrow for the person
 import numpy as np
 from scipy.signal import butter, sosfiltfilt
 
+from mmpresence.fmcw import C_MPS
+
 
 def chest_phase_rad(profiles, bin_idx, frame_period_s=None, lowpass_hz=None):
     """Unwrapped slow-time phase of one range bin, (n_frames,) in radians.
@@ -110,3 +112,24 @@ def breathing_rate_hz(
     f_hz = np.fft.rfftfreq(n_fft, frame_period_s)
     inside = (f_hz >= band_hz[0]) & (f_hz <= band_hz[1])
     return f_hz[inside][np.argmax(spec[inside])]
+
+
+def breath_depth_m(profiles, bin_idx, cfg, lowpass_hz="auto"):
+    """Peak-to-peak chest motion from the swing of the bin's phase, in m.
+
+    The phase turns by 4 pi dR / lambda, with lambda at the chirp mean
+    frequency (NOTES 11-19). After the same straight-line detrend as
+    breathing_rate_hz, the depth is taken as 2 sqrt(2) times the phase
+    std, which is the peak to peak of a sine, rather than np.ptp, so one
+    noisy frame does not set it. A 2 pi slip left in the unwrapped phase
+    adds a step and reads as a deeper breath, and noise adds its own
+    phase variance. The detrend also takes off the part of the breath
+    that lines up with a ramp: up to 2 % for four cycles in the window.
+    """
+    if lowpass_hz == "auto":
+        lowpass_hz = auto_lowpass_hz(profiles, bin_idx, cfg.frame_period_s)
+    phi = chest_phase_rad(profiles, bin_idx, cfg.frame_period_s, lowpass_hz)
+    k = np.arange(len(phi))
+    phi = phi - np.polyval(np.polyfit(k, phi, 1), k)
+    lam_m = C_MPS / (cfg.fc_hz + cfg.bandwidth_hz / 2)
+    return 2 * np.sqrt(2) * phi.std() * lam_m / (4 * np.pi)
