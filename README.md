@@ -54,6 +54,14 @@ window from how far the chest bin spreads in Doppler: 82 % of people at
 1.0 and 79 % of pets at 0.3. NOTES.md has the tables, also on windows the
 auto cut was not tuned on.
 
+To tell a person from a pet, the breath depth read from the same phase
+(`vitals.breath_depth_m`) works far better than the Doppler spread: with
+one threshold, held-out windows at noise 0.1 give 99 % of people and
+90 % of pets right, against 85 % and 62 % for the spread. The simulated
+person and pet breathe at depths that do not overlap, so this measures
+how well the depth survives the noise rather than how far apart real
+people and pets are.
+
 ```
 pip install -e .[dev]
 pytest
@@ -66,6 +74,7 @@ python experiments/cfar_range.py          # about 45 s
 python experiments/breathing_rate.py      # about 15 s
 python experiments/breathing_rate.py --lowpass 2
 python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
+python experiments/person_vs_pet.py      # about 25 s
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

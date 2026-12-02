@@ -536,3 +536,38 @@ people) it gets 0.58 against 0.42 at 4 Hz, too few windows to lean on.
 The spread estimate itself could be a feature for the classifier: a pet
 breath (1-3 mm) spreads less than a person's (4-10 mm) at the same rate.
 Not tried yet.
+
+## 2026-12-02
+
+Person or pet from one number read off the chest bin, with one
+threshold for all noise levels (`experiments/person_vs_pet.py`). New
+feature: the breath depth from the phase swing (`vitals.breath_depth_m`,
+2 sqrt(2) times the std of the detrended, auto low-passed phase, turned
+into metres with lambda at the chirp mean frequency). Thresholds picked
+on the default CFAR windows, counted on windows from seed offset 777:
+
+    feature  threshold   fit   noise  person ok  pet ok (pet n)
+    spread    1.75 Hz   0.75    0.1     0.85      0.62  (97)
+                                0.3     0.87      0.59  (41)
+    depth     4.16 mm   0.94    0.1     0.99      0.90  (97)
+                                0.3     0.99      0.83  (41)
+    rate     19.9 bpm   0.90    0.1     1.00      0.81  (97)
+                                0.3     1.00      0.80  (41)
+
+The spread is a poor feature on its own. It goes as (beta + 1) f, and
+the pet's faster breath makes up for its smaller beta: person medians
+2.4-2.7 Hz, pet 1.5-1.7 Hz, with a wide overlap. The depth takes the
+rate out and does much better.
+
+Both depth and rate split the two classes by construction here: the
+scene gives the person 4-10 mm at 0.2-0.33 Hz and the pet 1-3 mm at
+0.33-0.67 Hz, with no overlap in either. So the numbers say how well
+each can be measured through the noise, not how well it would tell a
+real person from a real cat. Rate is measured worse than depth for
+pets (0.81 against 0.90 at 0.1), from the rate errors seen on 11-29.
+
+The pets that read as people at noise 0.1 (10 of 97) were all 3.9-5 m
+away and read 4.3-7.6 mm deep. That is a scratch check, not committed:
+weak far returns whose phase still slips or carries noise variance,
+which both push the depth up. At noise 1.0 only 7-9 pets are detected,
+too few to read anything into.
