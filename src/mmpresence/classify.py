@@ -1,0 +1,77 @@
+"""Small multiclass classifier for per-window features.
+
+Multinomial logistic regression (softmax over linear scores) with an L2
+penalty, fitted with L-BFGS. A few hundred windows of five or so
+features do not need more than that, and the weights can be read: after
+standardising, each weight says how far one standard deviation of a
+feature moves a class score.
+
+Features are standardised with the training mean and std, so the penalty
+treats a feature in Hz and one in log energy alike. A feature that is
+constant over the training set gets std 1 instead of 0.
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.optimize import minimize
+from scipy.special import logsumexp
+
+
+@dataclass
+class Softmax:
+    mean: np.ndarray
+    std: np.ndarray
+    weights: np.ndarray  # (n_features + 1, n_classes), last row is the bias
+
+    def scores(self, x):
+        z = (np.asarray(x, dtype=float) - self.mean) / self.std
+        return z @ self.weights[:-1] + self.weights[-1]
+
+    def predict_proba(self, x):
+        s = self.scores(x)
+        return np.exp(s - logsumexp(s, axis=1, keepdims=True))
+
+    def predict(self, x):
+        return np.argmax(self.scores(x), axis=1)
+
+
+def fit_softmax(x, y, n_classes=None, l2=1e-2):
+    """Fit Softmax to features x (n, d) and integer labels y (n,).
+
+    l2 multiplies the sum of squared weights (bias left out) and is added
+    to the mean cross-entropy. Raises ValueError on non-finite features,
+    which would otherwise come out as NaN weights.
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y)
+    if not np.isfinite(x).all():
+        raise ValueError("features must be finite")
+    n, d = x.shape
+    k = int(y.max()) + 1 if n_classes is None else n_classes
+    mean = x.mean(axis=0)
+    std = x.std(axis=0)
+    std[std == 0] = 1.0
+    z = np.hstack([(x - mean) / std, np.ones((n, 1))])
+    onehot = np.eye(k)[y]
+    mask = np.ones((d + 1, k))
+    mask[-1] = 0.0  # no penalty on the bias
+
+    def loss_grad(w_flat):
+        w = w_flat.reshape(d + 1, k)
+        s = z @ w
+        lse = logsumexp(s, axis=1, keepdims=True)
+        loss = np.mean(lse[:, 0] - np.sum(s * onehot, axis=1))
+        loss += l2 * np.sum((w * mask) ** 2)
+        grad = z.T @ (np.exp(s - lse) - onehot) / n + 2 * l2 * w * mask
+        return loss, grad.ravel()
+
+    res = minimize(loss_grad, np.zeros((d + 1) * k), jac=True, method="L-BFGS-B")
+    return Softmax(mean, std, res.x.reshape(d + 1, k))
+
+
+def confusion_matrix(y_true, y_pred, n_classes):
+    """Counts, rows the true class and columns the predicted one."""
+    m = np.zeros((n_classes, n_classes), dtype=int)
+    np.add.at(m, (np.asarray(y_true), np.asarray(y_pred)), 1)
+    return m

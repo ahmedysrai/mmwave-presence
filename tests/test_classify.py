@@ -1,0 +1,88 @@
+import numpy as np
+import pytest
+
+from mmpresence.classify import confusion_matrix, fit_softmax
+
+
+def blobs(rng, n=200):
+    # three classes around corners of a triangle, one useless feature on
+    # a scale 1000x larger
+    centres = np.array([[0.0, 0.0], [4.0, 0.0], [0.0, 4.0]])
+    y = rng.integers(0, 3, n)
+    x = centres[y] + rng.normal(size=(n, 2))
+    junk = rng.normal(scale=1000.0, size=(n, 1))
+    return np.hstack([x, junk]), y
+
+
+def test_separates_three_blobs_on_new_draws():
+    rng = np.random.default_rng(0)
+    model = fit_softmax(*blobs(rng))
+    x, y = blobs(rng, 2000)
+    # Bayes error for unit blobs 4 apart is about 3 %
+    assert (model.predict(x) == y).mean() > 0.94
+
+
+def test_probabilities_sum_to_one_and_follow_scores():
+    rng = np.random.default_rng(1)
+    model = fit_softmax(*blobs(rng))
+    x, _ = blobs(rng, 50)
+    p = model.predict_proba(x)
+    assert p.sum(axis=1) == pytest.approx(np.ones(50))
+    assert np.array_equal(p.argmax(axis=1), model.predict(x))
+
+
+def test_balanced_classes_with_no_signal_give_flat_probabilities():
+    rng = np.random.default_rng(2)
+    x = rng.normal(size=(3000, 2))
+    y = np.arange(3000) % 3
+    p = fit_softmax(x, y).predict_proba(rng.normal(size=(100, 2)))
+    assert p == pytest.approx(np.full((100, 3), 1 / 3), abs=0.06)
+
+
+def test_junk_feature_on_a_large_scale_gets_a_small_weight():
+    # standardising puts all features on one scale, so the penalty can
+    # pull the useless one down to the same small size as noise
+    rng = np.random.default_rng(3)
+    model = fit_softmax(*blobs(rng, 2000))
+    w = np.abs(model.weights[:-1])
+    assert w[2].max() < 0.1 * w[:2].max()
+
+
+def test_constant_feature_does_not_break_the_fit():
+    rng = np.random.default_rng(4)
+    x, y = blobs(rng)
+    x[:, 2] = 7.0
+    model = fit_softmax(x, y)
+    assert np.isfinite(model.weights).all()
+    assert (model.predict(x) == y).mean() > 0.9
+
+
+def test_non_finite_features_are_rejected():
+    x = np.array([[0.0], [np.nan]])
+    with pytest.raises(ValueError):
+        fit_softmax(x, np.array([0, 1]))
+
+
+def test_fit_lands_where_the_stated_objective_is_flat():
+    # the docstring's objective, rebuilt here: mean cross-entropy plus l2
+    # times the squared weights without the bias
+    rng = np.random.default_rng(5)
+    x, y = blobs(rng, 40)
+    z = np.hstack([(x - x.mean(0)) / x.std(0), np.ones((40, 1))])
+    onehot = np.eye(3)[y]
+    mask = np.ones((4, 3))
+    mask[-1] = 0
+    l2 = 0.05
+
+    def grad(w):
+        s = z @ w.reshape(4, 3)
+        p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
+        return (z.T @ (p - onehot) / 40 + 2 * l2 * w.reshape(4, 3) * mask).ravel()
+
+    w_fit = fit_softmax(x, y, l2=l2).weights.ravel()
+    assert np.abs(grad(w_fit)).max() < 1e-4
+
+
+def test_confusion_matrix_counts_true_rows_against_predicted_columns():
+    m = confusion_matrix([0, 0, 1, 2, 2, 2], [0, 1, 1, 2, 0, 2], 3)
+    assert m.tolist() == [[1, 1, 0], [0, 1, 0], [1, 0, 2]]
