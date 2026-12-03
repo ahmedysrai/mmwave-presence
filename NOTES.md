@@ -571,3 +571,59 @@ away and read 4.3-7.6 mm deep. That is a scratch check, not committed:
 weak far returns whose phase still slips or carries noise variance,
 which both push the depth up. At noise 1.0 only 7-9 pets are detected,
 too few to read anything into.
+
+## 2026-12-03
+
+First four-way classifier: empty, person, pet or fan from five numbers
+per window (`experiments/classifier.py`, softmax regression in
+`classify.py`). Fitted on the default seeds with noise 0.1, 0.3 and 1.0
+pooled, counted on seed offset 777, 100 windows per scene and noise.
+Rows are the true scene:
+
+    noise 0.1     empty  person   pet   fan    energy: present
+    empty           81      2      17     0            1
+    person           0     98       0     2          100
+    pet              6     14      80     0           98
+    fan              0      1       0    99          100
+
+    noise 0.3
+    empty           83      4      13     0            1
+    person           1     80      19     0          100
+    pet             44      4      52     0           46
+    fan             15      3       7    75          100
+
+    noise 1.0
+    empty           84      4      12     0            1
+    person          39     36      25     0           61
+    pet             76      5      19     0           13
+    fan             89      3       8     0           17
+
+Two feature choices came out of the first runs. A plain log of the
+motion energy grows with the noise, so one model for all noise levels
+mixed them up (person at 0.1 read as empty when the threshold sat at
+the noise-1.0 level); the peak to median ratio over range does not
+scale with noise and replaces it. The low-band score runs from about 4
+in an empty room to several hundred for a near person, and taken raw a
+few near people set its weight; in dB, fans at noise 0.1 go from 78 to
+99 right (scratch check on cached features, then the script).
+
+What the table shows:
+
+- At noise 0.1 the classifier keeps people and names fans and most
+  pets, where the energy check passes every pet and fan as present.
+- It pays for that in the empty row: 17 empty rooms read as pet at 0.1,
+  against 1 for the energy check. Nothing in the fit fixes a false
+  alarm rate; the softmax just balances the four classes.
+- At noise 1.0 most pets and all fans are below what any of the
+  features can see, and they land in empty, which is the right answer
+  for a presence alarm but not for the confusion matrix. The person
+  row splits into person and pet: depth and rate from a noisy bin
+  drift toward the pet's side.
+- The person and pet depths and rates do not overlap in this scene, so
+  the person/pet split flatters the features (2026-12-02).
+
+The fit-set accuracy is 0.67 and a smaller l2 changes little
+(1e-3: 0.69 fit, 0.68 new; scratch), so the limit is the features and
+the linear model, not the penalty. Pairwise products of the features
+(scratch) gave 0.69 on the new windows with the raw score, about what
+the dB score gives without them.

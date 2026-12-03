@@ -62,6 +62,17 @@ person and pet breathe at depths that do not overlap, so this measures
 how well the depth survives the noise rather than how far apart real
 people and pets are.
 
+A small softmax classifier (`classify.fit_softmax`) on five of these
+numbers per window (peak to median energy over range, low-band score,
+Doppler spread, depth and rate) sorts windows into empty, person, pet
+and fan with one model for all noise levels. On held-out windows at
+noise 0.1 it gets 98 of 100 people, 80 pets and 99 fans right, where
+the energy check calls every pet and fan present. It also calls 17 of
+100 empty rooms a pet, against 1 for the energy check. At noise 1.0 it
+calls 61 of 100 people something other than empty, the same number the
+energy check detects, but names only 36 of them as people. NOTES.md has the confusion
+matrices for each noise level.
+
 ```
 pip install -e .[dev]
 pytest
@@ -75,6 +86,7 @@ python experiments/breathing_rate.py      # about 15 s
 python experiments/breathing_rate.py --lowpass 2
 python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
 python experiments/person_vs_pet.py      # about 25 s
+python experiments/classifier.py         # about 2 min
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 
