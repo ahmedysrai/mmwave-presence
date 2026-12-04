@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from mmpresence.cfar import ca_cfar, ca_cfar_threshold
+from mmpresence.cfar import ca_cfar, ca_cfar_threshold, motion_cfar
 
 
 def test_single_look_alpha_is_the_textbook_one():
@@ -44,3 +44,20 @@ def test_edge_cells_use_the_training_cells_they_have():
     # cell 0 has 8 cells on its right only, the middle has 16
     assert thr[0] > thr[15]
     assert ca_cfar_threshold([1.0], n_train=8, n_guard=2, pfa=1e-3)[0] == np.inf
+
+
+def test_motion_cfar_holds_the_window_false_alarm_rate():
+    # 4000 empty windows of 200 independent bins, each the mean power of
+    # 20 frames left after removing the mean of 21
+    rng = np.random.default_rng(2)
+    p = rng.exponential(size=(4000, 200, 20)).mean(axis=-1)
+    fired = np.array([motion_cfar(q, n_frames=21, window_pfa=0.05).any() for q in p])
+    assert fired.mean() == pytest.approx(0.05, rel=0.2)
+
+
+def test_motion_cfar_finds_a_target_bin_only():
+    rng = np.random.default_rng(3)
+    p = rng.exponential(size=(200, 399)).mean(axis=-1)
+    p[120] *= 1.5  # 1.8 dB over a floor averaged over 399 looks
+    det = motion_cfar(p, n_frames=400)
+    assert np.flatnonzero(det).tolist() == [120]

@@ -29,7 +29,7 @@ import argparse
 import numpy as np
 from energy_threshold import FAN_RCS_M2, TEST_SEED, WALL_M, WALL_RCS_M2, scene_targets
 
-from mmpresence.cfar import ca_cfar
+from mmpresence.cfar import motion_cfar
 from mmpresence.rangeproc import range_axis_m, range_fft, remove_static
 from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
 from mmpresence.vitals import breath_depth_m, breathing_rate_hz, doppler_spread_hz
@@ -56,7 +56,7 @@ def window_features(cfg, kind, noise_std, rng, window_pfa=0.01):
     far = range_axis_m(cfg) >= R_MIN_M
     p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
     b = np.flatnonzero(far)[0] + np.argmax(p)
-    fired = ca_cfar(p, 16, 2, window_pfa / len(p), n_looks=N_FRAMES - 1).any()
+    fired = motion_cfar(p, N_FRAMES, window_pfa).any()
     return (
         fired,
         doppler_spread_hz(X, b, cfg.frame_period_s),

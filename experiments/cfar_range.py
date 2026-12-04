@@ -7,7 +7,7 @@ at it:
 
 - energy: the max over range against a fixed threshold, the largest of
   --trials empty windows at --train-noise and kept for every noise level;
-- CFAR: cfar.ca_cfar along range, a detection if any bin fires. The
+- CFAR: cfar.motion_cfar along range, a detection if any bin fires. The
   per-bin pfa is --window-pfa over the number of bins, and n_looks is the
   number of frames less one (remove_static takes out the mean).
 
@@ -24,7 +24,7 @@ import argparse
 import numpy as np
 from energy_threshold import FAN_RCS_M2, TEST_SEED, WALL_M, WALL_RCS_M2, scene_targets
 
-from mmpresence.cfar import ca_cfar
+from mmpresence.cfar import motion_cfar
 from mmpresence.rangeproc import range_axis_m, range_fft, remove_static
 from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
 
@@ -63,8 +63,10 @@ def main():
         rows = {"energy": [], "CFAR": []}
         for kind, seed in TEST_SEED.items():
             p = profiles(cfg, kind, noise_std, seed, args.trials)
-            pfa = args.window_pfa / p.shape[1]
-            cf = [ca_cfar(q, args.train, args.guard, pfa, n_looks=399).any() for q in p]
+            cf = [
+                motion_cfar(q, 400, args.window_pfa, args.train, args.guard).any()
+                for q in p
+            ]
             rows["energy"].append((p.max(axis=1) > thr).sum())
             rows["CFAR"].append(int(np.sum(cf)))
         for name, over in rows.items():

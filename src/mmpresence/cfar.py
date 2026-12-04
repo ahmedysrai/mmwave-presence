@@ -50,3 +50,18 @@ def ca_cfar_threshold(power, n_train, n_guard, pfa, n_looks=1):
 def ca_cfar(power, n_train, n_guard, pfa, n_looks=1):
     """Boolean detections, power over ca_cfar_threshold."""
     return np.asarray(power) > ca_cfar_threshold(power, n_train, n_guard, pfa, n_looks)
+
+
+def motion_cfar(power, n_frames, window_pfa=0.01, n_train=16, n_guard=2):
+    """CFAR over range on a motion energy profile, at a false alarm rate per window.
+
+    power: (n_bins,) mean |X|^2 over n_frames frames after
+    rangeproc.remove_static, one value per range bin. The window false
+    alarm rate is split evenly over the bins (pfa per bin = window_pfa /
+    n_bins), so an empty window fires anywhere with about window_pfa if
+    the bins were independent. Removing the mean costs one frame, so each
+    bin counts as n_frames - 1 looks. Returns (n_bins,) booleans.
+    """
+    power = np.asarray(power, dtype=float)
+    pfa = window_pfa / power.size
+    return ca_cfar(power, n_train, n_guard, pfa, n_looks=n_frames - 1)

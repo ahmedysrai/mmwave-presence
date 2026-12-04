@@ -24,7 +24,7 @@ import argparse
 import numpy as np
 from energy_threshold import FAN_RCS_M2, TEST_SEED, WALL_M, WALL_RCS_M2, scene_targets
 
-from mmpresence.cfar import ca_cfar
+from mmpresence.cfar import motion_cfar
 from mmpresence.fmcw import range_resolution_m
 from mmpresence.rangeproc import range_axis_m, range_fft, remove_static
 from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
@@ -57,7 +57,7 @@ def trial(cfg, kind, noise_std, rng, lowpass_hz, window_pfa=0.01):
     est_hz = breathing_rate_hz(X, first + k, cfg.frame_period_s)
     lp_hz = breathing_rate_hz(X, first + k, cfg.frame_period_s, lowpass_hz=lowpass_hz)
     auto_hz = breathing_rate_hz(X, first + k, cfg.frame_period_s, lowpass_hz="auto")
-    fired = ca_cfar(p, 16, 2, window_pfa / len(p), n_looks=N_FRAMES - 1).any()
+    fired = motion_cfar(p, N_FRAMES, window_pfa).any()
     return r0_m, rate_hz, est_hz, range_axis_m(cfg)[first + k], fired, lp_hz, auto_hz
 
 
