@@ -64,14 +64,15 @@ people and pets are.
 
 A small softmax classifier (`classify.fit_softmax`) on five of these
 numbers per window (peak to median energy over range, low-band score,
-Doppler spread, depth and rate) sorts windows into empty, person, pet
-and fan with one model for all noise levels. On held-out windows at
-noise 0.1 it gets 98 of 100 people, 80 pets and 99 fans right, where
-the energy check calls every pet and fan present. It also calls 17 of
-100 empty rooms a pet, against 1 for the energy check. At noise 1.0 it
-calls 61 of 100 people something other than empty, the same number the
-energy check detects, but names only 36 of them as people. NOTES.md has the confusion
-matrices for each noise level.
+Doppler spread, depth and rate) names what CFAR over range finds:
+person, pet or fan, with one model for all noise levels. Windows CFAR
+does not flag are empty, so empty rooms keep CFAR's designed 1 % false
+alarm rate (1 of 100 held-out empty windows). On held-out windows at
+noise 0.1 it gets 98 of 100 people, 86 pets and 98 fans right, where
+the energy check calls every pet and fan present. At noise 1.0 CFAR
+flags 56 of 100 people and the classifier names 45 of them as people.
+NOTES.md has the confusion matrices for each noise level, and the
+earlier four-class model without the gate (`--no-gate`).
 
 ```
 pip install -e .[dev]
@@ -87,6 +88,7 @@ python experiments/breathing_rate.py --lowpass 2
 python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
 python experiments/person_vs_pet.py      # about 25 s
 python experiments/classifier.py         # about 2 min
+python experiments/classifier.py --no-gate
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

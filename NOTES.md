@@ -627,3 +627,51 @@ The fit-set accuracy is 0.67 and a smaller l2 changes little
 the linear model, not the penalty. Pairwise products of the features
 (scratch) gave 0.69 on the new windows with the raw score, about what
 the dB score gives without them.
+
+## 2026-12-04
+
+The classifier now sits behind CFAR over range (`cfar.motion_cfar`,
+1 % false alarms per empty window, defaults as in `cfar_range.py`). A
+window CFAR does not flag is empty; a flagged one goes to a softmax over
+person, pet and fan, fitted only on the flagged person, pet and fan
+windows of the default seeds (all noise levels pooled). Same windows as
+2026-12-03, counted on seed offset 777; `--no-gate` gives the old table
+back exactly. Rows are the true scene:
+
+    noise 0.1     empty  person   pet   fan    energy: present
+    empty           99      0       0     1            1
+    person           0     98       0     2          100
+    pet              3      4      86     7           98
+    fan              0      1       1    98          100
+
+    noise 0.3
+    empty           99      0       0     1            1
+    person           0     96       2     2          100
+    pet             59      2      35     4           46
+    fan              0      3       5    92          100
+
+    noise 1.0
+    empty           99      0       0     1            1
+    person          44     45       2     9           61
+    pet             93      1       2     4           13
+    fan             84      0       0    16           17
+
+- The empty row is the point of the change: 1 false alarm in 100 at
+  every noise level, against 17, 13 and 12 without the gate. It is the
+  same window each time. The empty scene draws the same noise at each
+  level, only scaled, and CFAR does not see the scale (window 86 at all
+  three, checked). So this is 1 in 100, not 3 in 300: consistent with
+  the 1 % design, and too few windows to say more.
+- People at 0.3 go from 80 to 96 right. Without the gate, 19 of them
+  were called pet; with empty windows out of the fit, the softmax no
+  longer spends its weights on telling noise from a pet, and depth gets
+  a larger weight (0.98 for person, against 0.56 before).
+- Pets at 0.1 go from 80 to 86 right. 4 read as person, against 14
+  before, but 7 now read as fan.
+- At 0.3 and 1.0, most pets and fans are not flagged at all, so they are
+  empty here. That is a detection limit, the same one the energy check
+  has (46 and 13 pets present), not something the classifier can fix.
+- People at 1.0: CFAR flags 56, of which 45 are named person and 9 fan.
+  Before, 36 were named person.
+
+Fit-set accuracy is 0.73 over all windows, gate included (0.67 before).

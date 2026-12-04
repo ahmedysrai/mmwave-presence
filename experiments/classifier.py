@@ -21,9 +21,16 @@ what they look like there. The spread is inf when nothing in that bin
 stands above the noise floor, which happens in most empty rooms and some
 fans; it is set to the 6 Hz floor then, the widest it can otherwise be.
 
-A softmax classifier (classify.fit_softmax) is fitted on the default
-seeds with all noise levels pooled, then counted per noise level on
-windows from --seed-offset (777 by default). Next to it, the baseline:
+CFAR over range (cfar.motion_cfar, 1 % false alarms per empty window)
+decides empty or not first. A window it does not flag is empty; the
+windows it flags go to a softmax classifier (classify.fit_softmax) over
+person, pet and fan, fitted on the flagged person, pet and fan windows
+of the default seeds with all noise levels pooled. The empty row then
+has a false alarm rate set by design, which a softmax over four classes
+does not give: it balances the classes and nothing else. --no-gate
+fits one model over all four scenes and every window instead, as on
+2026-12-03. Both are counted per noise level on windows from
+--seed-offset (777 by default). Next to it, the baseline:
 motion energy over the largest empty-room energy on the default seeds
 means "present", under it "empty". The baseline gets its own threshold
 at each noise level, as in energy_threshold.py, which the classifier
@@ -37,6 +44,7 @@ survive the noise, not how well real people and pets would separate.
 
     python experiments/classifier.py              # about 2 min
     python experiments/classifier.py --noise 0.3 --trials 200
+    python experiments/classifier.py --no-gate
 """
 
 import argparse
@@ -44,6 +52,7 @@ import argparse
 import numpy as np
 from energy_threshold import FAN_RCS_M2, TEST_SEED, WALL_M, WALL_RCS_M2, scene_targets
 
+from mmpresence.cfar import motion_cfar
 from mmpresence.classify import confusion_matrix, fit_softmax
 from mmpresence.doppler import doppler_axis_hz, doppler_fft, low_band_score
 from mmpresence.rangeproc import motion_energy, range_axis_m, range_fft, remove_static
@@ -73,7 +82,8 @@ def window_features(cfg, kind, noise_std, rng):
     f_hz = doppler_axis_hz(N_FRAMES, cfg.frame_period_s)
     score = low_band_score(np.abs(doppler_fft(moving)) ** 2, f_hz, 4.0, POOL_BINS)
     energy = motion_energy(X, cfg, R_MIN_M)
-    return energy, [
+    fired = motion_cfar(p, N_FRAMES).any()
+    features = [
         10 * np.log10(p.max() / np.median(p)),
         10 * np.log10(max(score[far].max(), 1.0)),
         # inf when nothing stands above the floor (noise only): call that
@@ -82,21 +92,30 @@ def window_features(cfg, kind, noise_std, rng):
         breath_depth_m(X, b, cfg) * 1e3,
         breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto") * 60,
     ]
+    return energy, fired, features
 
 
 def dataset(cfg, noise_levels, trials, seed_offset):
-    """Features (n, 5), motion energy, scene label and noise of every window."""
-    x, energy, y, noise = [], [], [], []
+    """Features (n, 5), motion energy, CFAR flag, scene label and noise of
+    every window."""
+    x, energy, gate, y, noise = [], [], [], [], []
     for label, kind in enumerate(SCENES):
         for noise_std in noise_levels:
             rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
             for _ in range(trials):
-                e, f = window_features(cfg, kind, noise_std, rng)
+                e, g, f = window_features(cfg, kind, noise_std, rng)
                 x.append(f)
                 energy.append(e)
+                gate.append(g)
             y += [label] * trials
             noise += [noise_std] * trials
-    return np.array(x), np.array(energy), np.array(y), np.array(noise)
+    return (
+        np.array(x),
+        np.array(energy),
+        np.array(gate),
+        np.array(y),
+        np.array(noise),
+    )
 
 
 def print_matrix(m, cols):
@@ -111,19 +130,34 @@ def main():
     ap.add_argument("--noise", type=float, nargs="+", default=[0.1, 0.3, 1.0])
     ap.add_argument("--seed-offset", type=int, default=777)
     ap.add_argument("--l2", type=float, default=1e-2)
+    ap.add_argument(
+        "--no-gate", action="store_true", help="one model over all four scenes"
+    )
     args = ap.parse_args()
     cfg = ChirpConfig()
 
-    x_fit, e_fit, y_fit, n_fit = dataset(cfg, args.noise, args.trials, 0)
-    x_new, e_new, y_new, n_new = dataset(cfg, args.noise, args.trials, args.seed_offset)
-    model = fit_softmax(x_fit, y_fit, len(SCENES), args.l2)
-    pred = model.predict(x_new)
+    x_fit, e_fit, g_fit, y_fit, n_fit = dataset(cfg, args.noise, args.trials, 0)
+    x_new, e_new, g_new, y_new, n_new = dataset(
+        cfg, args.noise, args.trials, args.seed_offset
+    )
+    if args.no_gate:
+        classes = SCENES
+        model = fit_softmax(x_fit, y_fit, len(SCENES), args.l2)
+        pred = model.predict(x_new)
+        fit_pred = model.predict(x_fit)
+    else:
+        # person, pet and fan windows that CFAR flags; labels 1-3 become 0-2
+        classes = SCENES[1:]
+        sel = g_fit & (y_fit > 0)
+        model = fit_softmax(x_fit[sel], y_fit[sel] - 1, len(classes), args.l2)
+        pred = np.where(g_new, model.predict(x_new) + 1, 0)
+        fit_pred = np.where(g_fit, model.predict(x_fit) + 1, 0)
 
     print(f"weights on standardised features (l2 {args.l2})")
-    print("            " + "".join(f"{s:>8s}" for s in SCENES))
+    print("            " + "".join(f"{s:>8s}" for s in classes))
     for name, w in zip(FEATURES + ["bias"], model.weights):
         print(f"  {name:10s}" + "".join(f"{v:8.2f}" for v in w))
-    print(f"fit-set accuracy {np.mean(model.predict(x_fit) == y_fit):.2f}")
+    print(f"fit-set accuracy {np.mean(fit_pred == y_fit):.2f}")
 
     for noise_std in args.noise:
         sel = n_new == noise_std
