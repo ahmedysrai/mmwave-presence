@@ -22,7 +22,14 @@ windows than the default ones, which the auto cut was tuned on.
 import argparse
 
 import numpy as np
-from energy_threshold import FAN_RCS_M2, TEST_SEED, WALL_M, WALL_RCS_M2, scene_targets
+from energy_threshold import (
+    BREATH_SPLIT,
+    FAN_RCS_M2,
+    TEST_SEED,
+    WALL_M,
+    WALL_RCS_M2,
+    scene_targets,
+)
 
 from mmpresence.cfar import motion_cfar
 from mmpresence.fmcw import range_resolution_m
@@ -40,7 +47,7 @@ def trial(cfg, kind, noise_std, rng, lowpass_hz, window_pfa=0.01):
     # scene_targets draws range then rate first for a person or pet
     peek = np.random.default_rng()
     peek.bit_generator.state = rng.bit_generator.state
-    lo, hi = (0.2, 0.33) if kind == "person" else (0.33, 0.67)
+    lo, hi = BREATH_SPLIT[kind][0]
     r0_m, rate_hz = peek.uniform(1.5, 5.0), peek.uniform(lo, hi)
 
     t = np.arange(N_FRAMES) * cfg.frame_period_s

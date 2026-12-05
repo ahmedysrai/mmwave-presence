@@ -19,15 +19,26 @@ not follow that; the rate column is there to show what the scene gives
 away, not as a feature to rely on. The depth has the same problem in a
 milder form: the person breathes 4 to 10 mm and the pet 1 to 3 mm, so
 there is a clean gap at 3 to 4 mm that a real room may not have.
+--overlap uses energy_threshold.BREATH_OVERLAP instead, where both
+overlap, so neither feature is handed the answer.
 
     python experiments/person_vs_pet.py              # about 40 s
+    python experiments/person_vs_pet.py --overlap
     python experiments/person_vs_pet.py --noise 0.3 --trials 300
 """
 
 import argparse
 
 import numpy as np
-from energy_threshold import FAN_RCS_M2, TEST_SEED, WALL_M, WALL_RCS_M2, scene_targets
+from energy_threshold import (
+    BREATH_OVERLAP,
+    BREATH_SPLIT,
+    FAN_RCS_M2,
+    TEST_SEED,
+    WALL_M,
+    WALL_RCS_M2,
+    scene_targets,
+)
 
 from mmpresence.cfar import motion_cfar
 from mmpresence.rangeproc import range_axis_m, range_fft, remove_static
@@ -44,10 +55,10 @@ FEATURES = [
 ]
 
 
-def window_features(cfg, kind, noise_std, rng, window_pfa=0.01):
+def window_features(cfg, kind, noise_std, rng, breath, window_pfa=0.01):
     """(CFAR fired, spread Hz, depth m, rate Hz) for one window."""
     t = np.arange(N_FRAMES) * cfg.frame_period_s
-    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2)
+    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath=breath)
     ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
     amps = np.vstack(
         [np.full((1, N_FRAMES), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
@@ -65,14 +76,17 @@ def window_features(cfg, kind, noise_std, rng, window_pfa=0.01):
     )
 
 
-def run(cfg, noise_levels, trials, seed_offset):
+def run(cfg, noise_levels, trials, seed_offset, breath):
     """{(kind, noise): (n_detected, 3) features of the CFAR-flagged windows}."""
     out = {}
     for kind in ("person", "pet"):
         for noise_std in noise_levels:
             rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
             rows = np.array(
-                [window_features(cfg, kind, noise_std, rng) for _ in range(trials)]
+                [
+                    window_features(cfg, kind, noise_std, rng, breath)
+                    for _ in range(trials)
+                ]
             )
             out[kind, noise_std] = rows[rows[:, 0] > 0, 1:]
     return out
@@ -101,11 +115,15 @@ def main():
     ap.add_argument("--trials", type=int, default=100)
     ap.add_argument("--noise", type=float, nargs="+", default=[0.1, 0.3, 1.0])
     ap.add_argument("--seed-offset", type=int, default=777)
+    ap.add_argument(
+        "--overlap", action="store_true", help="person and pet ranges overlap"
+    )
     args = ap.parse_args()
     cfg = ChirpConfig()
+    breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
 
-    fit = run(cfg, args.noise, args.trials, 0)
-    held = run(cfg, args.noise, args.trials, args.seed_offset)
+    fit = run(cfg, args.noise, args.trials, 0, breath)
+    held = run(cfg, args.noise, args.trials, args.seed_offset, breath)
 
     print("CFAR-flagged windows, medians (default seeds)")
     print("scene   noise     n  " + "  ".join(f"{n:>6s}" for n, *_ in FEATURES))

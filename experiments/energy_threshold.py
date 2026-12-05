@@ -19,6 +19,13 @@ blade cut into 4 segments that flash as they cross the line of sight
 0.02 m^2 by default; the peak is that times 2 pi L / lambda, about 160x.
 --isotropic-fan puts back the 2026-11-20 model: 4 point scatterers per
 blade that return the same at every angle, each with --fan-rcs.
+
+BREATH_OVERLAP is a second, also assumed, set of person and pet
+breathing ranges that overlap: a person at 0.2 to 0.5 Hz (an adult at
+rest up to a child) and 3 to 10 mm (a shallow sleeper), a pet at 0.25 to
+0.67 Hz (a resting dog down to 15 breaths a minute) and 1 to 5 mm (a
+larger dog). Rates of 0.33 to 0.5 Hz and depths of 3 to 5 mm fit both.
+The default scene keeps the split ranges, so earlier tables still hold.
 """
 
 import argparse
@@ -42,26 +49,38 @@ WALL_LOSS_DB = 3.0
 CHEST_RCS_M2 = 0.5
 PET_RCS_M2 = 0.05
 FAN_RCS_M2 = 0.02
+# breathing rate (Hz) and peak-to-peak chest depth (m) ranges per scene
+BREATH_SPLIT = {
+    "person": ((0.2, 0.33), (4e-3, 10e-3)),
+    "pet": ((0.33, 0.67), (1e-3, 3e-3)),
+}
+BREATH_OVERLAP = {
+    "person": ((0.2, 0.5), (3e-3, 10e-3)),
+    "pet": ((0.25, 0.67), (1e-3, 5e-3)),
+}
 # test seed per scene; person and empty keep the seeds of the 2026-11-19 run
 TEST_SEED = {"empty": 3, "person": 2, "pet": 4, "fan": 5}
 
 
-def scene_targets(cfg, kind, t, rng, fan_rcs_m2, isotropic_fan=False):
-    """Ranges and amplitudes, (n_targets, n_frames), of the moving targets."""
+def scene_targets(
+    cfg, kind, t, rng, fan_rcs_m2, isotropic_fan=False, breath=BREATH_SPLIT
+):
+    """Ranges and amplitudes, (n_targets, n_frames), of the moving targets.
+
+    breath maps "person" and "pet" to their (rate Hz, depth m) ranges.
+    Range, rate and depth are drawn in that order whichever is used, so a
+    seed gives the same range under either.
+    """
     if kind == "empty":
         return np.empty((0, len(t))), np.empty((0, len(t)))
-    if kind == "person":
+    if kind in ("person", "pet"):
+        (f_lo, f_hi), (d_lo, d_hi) = breath[kind]
         r0 = rng.uniform(1.5, 5.0)
         r = breathing_range_m(
-            t, r0, rng.uniform(0.2, 0.33), rng.uniform(4e-3, 10e-3), rng
+            t, r0, rng.uniform(f_lo, f_hi), rng.uniform(d_lo, d_hi), rng
         )
-        return r[None, :], two_way_amplitude(r[None, :], CHEST_RCS_M2, WALL_LOSS_DB)
-    if kind == "pet":
-        r0 = rng.uniform(1.5, 5.0)
-        r = breathing_range_m(
-            t, r0, rng.uniform(0.33, 0.67), rng.uniform(1e-3, 3e-3), rng
-        )
-        return r[None, :], two_way_amplitude(r[None, :], PET_RCS_M2, WALL_LOSS_DB)
+        rcs_m2 = CHEST_RCS_M2 if kind == "person" else PET_RCS_M2
+        return r[None, :], two_way_amplitude(r[None, :], rcs_m2, WALL_LOSS_DB)
     if kind == "fan":
         hub_m, rpm = rng.uniform(2.0, 4.0), rng.uniform(80, 200)
         if isotropic_fan:

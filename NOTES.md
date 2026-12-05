@@ -675,3 +675,34 @@ back exactly. Rows are the true scene:
   Before, 36 were named person.
 
 Fit-set accuracy is 0.73 over all windows, gate included (0.67 before).
+
+## 2026-12-05
+
+The person/pet results so far had the answer built into the scene: the
+person breathed at 0.2 to 0.33 Hz and 4 to 10 mm, the pet at 0.33 to
+0.67 Hz and 1 to 3 mm, so rate and depth each had a clean gap
+(2026-12-02). `energy_threshold.BREATH_OVERLAP` is a second set of
+assumed ranges that overlap: person 0.2 to 0.5 Hz and 3 to 10 mm (up to
+a child's rate, down to a shallow sleeper), pet 0.25 to 0.67 Hz and 1 to
+5 mm (a resting dog, a larger dog). The default scene is unchanged and
+`person_vs_pet.py` without `--overlap` prints the 2026-12-02 table byte
+for byte. Same seeds, so every window has the same range as before;
+only rate and depth change.
+
+`person_vs_pet.py --overlap`, one threshold per feature picked on the
+default windows, counted on offset 777, CFAR-flagged windows only:
+
+    feature  threshold  fit   noise  person ok  pet ok  (split scene)
+    spread   1.70 Hz    0.64  0.1    0.90       0.36    0.85  0.62
+                              0.3    0.91       0.38    0.87  0.59
+    depth    3.66 mm    0.75  0.1    0.90       0.57    0.99  0.90
+                              0.3    0.93       0.42    0.99  0.83
+    rate     25.9 bpm   0.66  0.1    0.80       0.47    1.00  0.81
+                              0.3    0.83       0.40    1.00  0.80
+
+With the true values and no noise, the best a single threshold can do
+on these uniform ranges is 0.86 balanced accuracy for depth (5 mm: every
+pet, 5 of 7 parts of the person range) and 0.70 for rate (0.5 Hz). The
+fit column is 0.75 and 0.66 against those ceilings, so depth now loses
+more to noise than to the scene, and rate was mostly scene. Pets at 1.0
+are 7 windows and not worth reading.
