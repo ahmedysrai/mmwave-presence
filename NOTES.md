@@ -706,3 +706,35 @@ pet, 5 of 7 parts of the person range) and 0.70 for rate (0.5 Hz). The
 fit column is 0.75 and 0.66 against those ceilings, so depth now loses
 more to noise than to the scene, and rate was mostly scene. Pets at 1.0
 are 7 windows and not worth reading.
+
+`classifier.py --overlap`, the gated model fitted and counted on the
+overlapping scene (rows true, offset 777; empty and fan rows barely
+move, so only person and pet are shown):
+
+    noise 0.1     empty  person   pet   fan    (split scene, 12-04)
+    person           0     93       2     5     98
+    pet              2     20      68    10     86
+
+    noise 0.3
+    person           0     77      16     7     96
+    pet             60      4      32     4     35
+
+    noise 1.0
+    person          42     28      15    15     45
+    pet             93      1       1     5      2
+
+- Pets at 0.1 lose 18 windows to the overlap, almost all to person (20,
+  was 4). People at 0.3 lose 19, mostly to pet. Fans hold (97, 92, 15
+  against 98, 92, 16), since nothing about them changed.
+- Depth still carries the person/pet split (weights 0.73 person, -0.80
+  pet), but rate now leans pet for both (0.37 and 0.57) and adds little.
+- Fit-set accuracy 0.67, against 0.73 on the split scene.
+- The CFAR column is the same as before for pets (they are as weak as
+  before) and nearly so for people, as expected: only rate and depth
+  changed, and a deeper breath barely moves the energy.
+
+This is the figure to quote for person against pet. The next lever is a
+feature that does not come from breathing at all. The peak energy mixes
+the target's RCS (10 dB between person and pet here) with its range
+(about 21 dB over 1.5 to 5 m), and the model is not told the range of
+the strongest bin, which would let it pull the two apart.

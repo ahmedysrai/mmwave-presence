@@ -38,11 +38,14 @@ does not: it has to work without being told the noise level, and its
 features are chosen so that they do not scale with it. The baseline cannot say pet or fan, so
 every pet or fan it passes is a false alarm.
 
-The scene gives person and pet depths and rates that do not overlap
-(energy_threshold.py), so the person/pet columns say how well those
-survive the noise, not how well real people and pets would separate.
+The default scene gives person and pet depths and rates that do not
+overlap (energy_threshold.py), so the person/pet columns say how well
+those survive the noise, not how well real people and pets would
+separate. --overlap draws them from energy_threshold.BREATH_OVERLAP,
+where they overlap, for both the fit and the counted windows.
 
     python experiments/classifier.py              # about 2 min
+    python experiments/classifier.py --overlap
     python experiments/classifier.py --noise 0.3 --trials 200
     python experiments/classifier.py --no-gate
 """
@@ -50,7 +53,15 @@ survive the noise, not how well real people and pets would separate.
 import argparse
 
 import numpy as np
-from energy_threshold import FAN_RCS_M2, TEST_SEED, WALL_M, WALL_RCS_M2, scene_targets
+from energy_threshold import (
+    BREATH_OVERLAP,
+    BREATH_SPLIT,
+    FAN_RCS_M2,
+    TEST_SEED,
+    WALL_M,
+    WALL_RCS_M2,
+    scene_targets,
+)
 
 from mmpresence.cfar import motion_cfar
 from mmpresence.classify import confusion_matrix, fit_softmax
@@ -67,9 +78,9 @@ POOL_BINS = 8
 SPREAD_FLOOR_HZ = 6.0  # doppler_spread_hz default floor_hz
 
 
-def window_features(cfg, kind, noise_std, rng):
+def window_features(cfg, kind, noise_std, rng, breath):
     t = np.arange(N_FRAMES) * cfg.frame_period_s
-    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2)
+    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath=breath)
     ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
     amps = np.vstack(
         [np.full((1, N_FRAMES), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
@@ -95,7 +106,7 @@ def window_features(cfg, kind, noise_std, rng):
     return energy, fired, features
 
 
-def dataset(cfg, noise_levels, trials, seed_offset):
+def dataset(cfg, noise_levels, trials, seed_offset, breath):
     """Features (n, 5), motion energy, CFAR flag, scene label and noise of
     every window."""
     x, energy, gate, y, noise = [], [], [], [], []
@@ -103,7 +114,7 @@ def dataset(cfg, noise_levels, trials, seed_offset):
         for noise_std in noise_levels:
             rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
             for _ in range(trials):
-                e, g, f = window_features(cfg, kind, noise_std, rng)
+                e, g, f = window_features(cfg, kind, noise_std, rng, breath)
                 x.append(f)
                 energy.append(e)
                 gate.append(g)
@@ -133,12 +144,16 @@ def main():
     ap.add_argument(
         "--no-gate", action="store_true", help="one model over all four scenes"
     )
+    ap.add_argument(
+        "--overlap", action="store_true", help="person and pet ranges overlap"
+    )
     args = ap.parse_args()
     cfg = ChirpConfig()
+    breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
 
-    x_fit, e_fit, g_fit, y_fit, n_fit = dataset(cfg, args.noise, args.trials, 0)
+    x_fit, e_fit, g_fit, y_fit, n_fit = dataset(cfg, args.noise, args.trials, 0, breath)
     x_new, e_new, g_new, y_new, n_new = dataset(
-        cfg, args.noise, args.trials, args.seed_offset
+        cfg, args.noise, args.trials, args.seed_offset, breath
     )
     if args.no_gate:
         classes = SCENES

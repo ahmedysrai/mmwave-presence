@@ -74,6 +74,12 @@ flags 56 of 100 people and the classifier names 45 of them as people.
 NOTES.md has the confusion matrices for each noise level, and the
 earlier four-class model without the gate (`--no-gate`).
 
+Those numbers come from a scene where person and pet breathing do not
+overlap. With `--overlap`, people breathe at 0.2 to 0.5 Hz and 3 to
+10 mm and pets at 0.25 to 0.67 Hz and 1 to 5 mm, and at noise 0.1 the
+classifier gets 93 people, 68 pets and 97 fans right; 20 pets read as
+people. That is the harder test of person against pet.
+
 ```
 pip install -e .[dev]
 pytest
@@ -87,8 +93,10 @@ python experiments/breathing_rate.py      # about 15 s
 python experiments/breathing_rate.py --lowpass 2
 python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
 python experiments/person_vs_pet.py      # about 25 s
+python experiments/person_vs_pet.py --overlap
 python experiments/classifier.py         # about 2 min
 python experiments/classifier.py --no-gate
+python experiments/classifier.py --overlap
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 
