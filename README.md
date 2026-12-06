@@ -80,6 +80,14 @@ overlap. With `--overlap`, people breathe at 0.2 to 0.5 Hz and 3 to
 classifier gets 93 people, 68 pets and 97 fans right; 20 pets read as
 people. That is the harder test of person against pet.
 
+`rangeproc.moving_rcs` scales the strongest moving bin's power back by
+R^4, so the 10 dB RCS gap between the simulated person and pet is no
+longer hidden in the 21 dB that range adds. With it as a sixth feature
+(`--rcs`) on the overlapping scene, noise 0.1 gives 99 people, 98 pets
+and 98 fans right. Every simulated person has the same RCS and every pet
+another, so this shows the estimate holds up over range and noise; how
+much real people and pets overlap in RCS is the next thing to model.
+
 ```
 pip install -e .[dev]
 pytest
@@ -97,6 +105,7 @@ python experiments/person_vs_pet.py --overlap
 python experiments/classifier.py         # about 2 min
 python experiments/classifier.py --no-gate
 python experiments/classifier.py --overlap
+python experiments/classifier.py --overlap --rcs
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

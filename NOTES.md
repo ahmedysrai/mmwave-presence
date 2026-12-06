@@ -738,3 +738,51 @@ feature that does not come from breathing at all. The peak energy mixes
 the target's RCS (10 dB between person and pet here) with its range
 (about 21 dB over 1.5 to 5 m), and the model is not told the range of
 the strongest bin, which would let it pull the two apart.
+
+## 2026-12-06
+
+`rangeproc.moving_rcs`: the strongest moving bin's power less the median
+over range, times R^4 and the wall loss both ways, on the scale of
+`sim.two_way_amplitude`. The peak energy feature mixes RCS (10 dB
+between person and pet here) with range (about 21 dB over 1.5 to 5 m);
+this pulls them apart. It reads low by 1 - J0(beta)^2 for a breath
+(2.2 dB at 1 mm peak-to-peak, under 0.8 dB from 1.3 mm up) and by up to
+1.4 dB for a target between range bins. On flagged held-out windows
+(offset 777, `--overlap`) it gives, 5th / 50th / 95th percentile in dB:
+
+    noise  person (true -3.0)   pet (true -13.0)     fan
+    0.1    -4.5  -3.6  -3.1     -15.3  -13.9  -12.9  -7.5  -6.7  -6.2
+    0.3    -4.5  -3.6  -2.8     -14.6  -13.5  -12.4  -7.7  -6.8  -5.9
+
+So a person and a pet sit 10 dB apart with about 1 dB either way.
+
+`classifier.py --rcs` adds it as a sixth feature. Gated model, rows
+true, offset 777; without `--rcs` in brackets (12-05 for overlap, 12-04
+for the split scene):
+
+    --overlap     empty  person   pet   fan
+    noise 0.1
+    person           0   99 (93)    0     1
+    pet              2    0 (20)   98 (68) 0
+    fan              0    2         0    98 (97)
+    noise 0.3
+    person           0   97 (77)    0 (16) 3
+    pet             60    0        39 (32) 1
+    noise 1.0
+    person          42   50 (28)    0 (15) 8
+    pet             93    0         7      0
+
+On the split scene: 100 / 97 / 100 people, pets, fans at 0.1 (98 / 86 /
+98), and 51 people named at 1.0 (45). Fit-set accuracy 0.75 on overlap
+(0.67) and 0.76 on the split scene (0.73). The rcs weight is the
+largest for person and pet (1.45, -1.69 on overlap); depth drops to
+0.37 and -0.27.
+
+This should not be read as the person/pet problem solved. The scene has
+one RCS per class, so the feature is handed the split the same way
+depth and rate were before 12-05; the table says the estimate survives
+range and noise, and that the remaining errors are pets CFAR does not
+flag at 0.3 and 1.0, which no feature after the gate can fix. Next is to
+draw the RCS per window from overlapping ranges, so a large dog and a
+small adult can meet. The default outputs without `--rcs` are byte for
+byte the same as before.

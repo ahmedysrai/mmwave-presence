@@ -1,4 +1,4 @@
-"""Empty, person, pet or fan from five features of one window.
+"""Empty, person, pet or fan from five or six features of one window.
 
 Same scenes, seeds and wall as energy_threshold.py. Each 20 s window
 gives five numbers:
@@ -14,6 +14,13 @@ gives five numbers:
 - the Doppler spread, breath depth and breathing rate of the strongest
   moving range bin, as in person_vs_pet.py (rate and depth with the auto
   low-pass cut)
+
+With --rcs, a sixth: moving_rcs of the strongest bin in dB (floored at
+-40 dB), its power above the median scaled back by R^4 and the wall
+loss. The scene gives every person the same RCS (0.5 m^2) and every pet
+another (0.05 m^2), so this feature is handed the answer the way depth
+and rate were on the split scene; the number to read from it is how
+well the estimate survives range and noise.
 
 In an empty room the last three are read off whatever noise bin is
 strongest; they are numbers like any other, and the classifier learns
@@ -48,6 +55,7 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --overlap
     python experiments/classifier.py --noise 0.3 --trials 200
     python experiments/classifier.py --no-gate
+    python experiments/classifier.py --overlap --rcs
 """
 
 import argparse
@@ -58,6 +66,7 @@ from energy_threshold import (
     BREATH_SPLIT,
     FAN_RCS_M2,
     TEST_SEED,
+    WALL_LOSS_DB,
     WALL_M,
     WALL_RCS_M2,
     scene_targets,
@@ -66,16 +75,23 @@ from energy_threshold import (
 from mmpresence.cfar import motion_cfar
 from mmpresence.classify import confusion_matrix, fit_softmax
 from mmpresence.doppler import doppler_axis_hz, doppler_fft, low_band_score
-from mmpresence.rangeproc import motion_energy, range_axis_m, range_fft, remove_static
+from mmpresence.rangeproc import (
+    motion_energy,
+    moving_rcs,
+    range_axis_m,
+    range_fft,
+    remove_static,
+)
 from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
 from mmpresence.vitals import breath_depth_m, breathing_rate_hz, doppler_spread_hz
 
 SCENES = ["empty", "person", "pet", "fan"]
-FEATURES = ["peak dB", "score dB", "spread", "depth", "rate"]
+FEATURES = ["peak dB", "score dB", "spread", "depth", "rate", "rcs dB"]
 R_MIN_M = 0.5
 N_FRAMES = 400
 POOL_BINS = 8
 SPREAD_FLOOR_HZ = 6.0  # doppler_spread_hz default floor_hz
+RCS_FLOOR_DB = -40.0
 
 
 def window_features(cfg, kind, noise_std, rng, breath):
@@ -94,6 +110,7 @@ def window_features(cfg, kind, noise_std, rng, breath):
     score = low_band_score(np.abs(doppler_fft(moving)) ** 2, f_hz, 4.0, POOL_BINS)
     energy = motion_energy(X, cfg, R_MIN_M)
     fired = motion_cfar(p, N_FRAMES).any()
+    _, rcs_m2 = moving_rcs(X, cfg, R_MIN_M, WALL_LOSS_DB)
     features = [
         10 * np.log10(p.max() / np.median(p)),
         10 * np.log10(max(score[far].max(), 1.0)),
@@ -102,12 +119,14 @@ def window_features(cfg, kind, noise_std, rng, breath):
         min(doppler_spread_hz(X, b, cfg.frame_period_s), SPREAD_FLOOR_HZ),
         breath_depth_m(X, b, cfg) * 1e3,
         breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto") * 60,
+        # the wall loss is the scene's; only a constant offset if it is wrong
+        10 * np.log10(max(rcs_m2, 10 ** (RCS_FLOOR_DB / 10))),
     ]
     return energy, fired, features
 
 
 def dataset(cfg, noise_levels, trials, seed_offset, breath):
-    """Features (n, 5), motion energy, CFAR flag, scene label and noise of
+    """Features (n, 6), motion energy, CFAR flag, scene label and noise of
     every window."""
     x, energy, gate, y, noise = [], [], [], [], []
     for label, kind in enumerate(SCENES):
@@ -147,6 +166,9 @@ def main():
     ap.add_argument(
         "--overlap", action="store_true", help="person and pet ranges overlap"
     )
+    ap.add_argument(
+        "--rcs", action="store_true", help="add the moving_rcs feature (dB)"
+    )
     args = ap.parse_args()
     cfg = ChirpConfig()
     breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
@@ -155,6 +177,8 @@ def main():
     x_new, e_new, g_new, y_new, n_new = dataset(
         cfg, args.noise, args.trials, args.seed_offset, breath
     )
+    n_features = len(FEATURES) if args.rcs else len(FEATURES) - 1
+    x_fit, x_new = x_fit[:, :n_features], x_new[:, :n_features]
     if args.no_gate:
         classes = SCENES
         model = fit_softmax(x_fit, y_fit, len(SCENES), args.l2)
@@ -170,7 +194,7 @@ def main():
 
     print(f"weights on standardised features (l2 {args.l2})")
     print("            " + "".join(f"{s:>8s}" for s in classes))
-    for name, w in zip(FEATURES + ["bias"], model.weights):
+    for name, w in zip(FEATURES[:n_features] + ["bias"], model.weights):
         print(f"  {name:10s}" + "".join(f"{v:8.2f}" for v in w))
     print(f"fit-set accuracy {np.mean(fit_pred == y_fit):.2f}")
 
