@@ -40,3 +40,24 @@ def motion_energy(profiles, cfg, r_min_m=0.5):
     """
     p = np.mean(np.abs(remove_static(profiles)) ** 2, axis=0)
     return p[range_axis_m(cfg) >= r_min_m].max()
+
+
+def moving_rcs(profiles, cfg, r_min_m=0.5, wall_loss_db=0.0):
+    """Range and RCS-like strength of the strongest moving bin beyond r_min_m.
+
+    Returns (range_m, rcs_m2). The moving power of that bin, less the
+    median over the bins beyond r_min_m (mostly noise), is scaled back by
+    R^4 and the wall loss both ways, on the scale of sim.two_way_amplitude:
+    a target whose phase turns through whole cycles over the window comes
+    out at its RCS. Breathing leaves J0(beta)^2 of the power static
+    (beta = 2 pi depth / lambda), so a shallow breath reads low: 2.2 dB
+    for 1 mm peak-to-peak, under 0.8 dB from 1.3 mm up. The Hann
+    window loses up to 1.4 dB for a target between bins. Clipped at zero
+    when the bin is no stronger than the median.
+    """
+    p = np.mean(np.abs(remove_static(profiles)) ** 2, axis=0)
+    far = np.flatnonzero(range_axis_m(cfg) >= r_min_m)
+    b = far[np.argmax(p[far])]
+    r_m = range_axis_m(cfg)[b]
+    excess = max(p[b] - np.median(p[far]), 0.0)
+    return r_m, excess * r_m**4 * 10 ** (2 * wall_loss_db / 10)

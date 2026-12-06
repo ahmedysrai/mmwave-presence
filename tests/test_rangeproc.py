@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from mmpresence.fmcw import range_resolution_m
-from mmpresence.rangeproc import motion_energy, range_axis_m, range_fft
-from mmpresence.sim import ChirpConfig, breathing_range_m, if_frames
+from mmpresence.fmcw import C_MPS, range_resolution_m
+from mmpresence.rangeproc import motion_energy, moving_rcs, range_axis_m, range_fft
+from mmpresence.sim import ChirpConfig, breathing_range_m, if_frames, two_way_amplitude
 
 
 @pytest.fixture
@@ -49,3 +49,42 @@ def test_moving_fraction_follows_bessel_j0():
     X = range_fft(if_frames(cfg, r[None, :], 1.0, 0.0, np.random.default_rng(0)))
     fraction = motion_energy(X, cfg) / np.mean(np.abs(X[:, 50]) ** 2)
     assert fraction == pytest.approx(1 - 0.6255**2, abs=2e-4)
+
+
+def _whole_cycle_target(cfg, bin_index, n_frames=400, cycles=2):
+    # range creeps out by `cycles` half wavelengths over the window, so the
+    # bin phase turns through whole cycles and none of the power is static
+    lam_m = C_MPS / (cfg.fc_hz + cfg.bandwidth_hz / 2)
+    r0 = bin_index * range_resolution_m(cfg.bandwidth_hz)
+    return r0 + cycles * lam_m / 2 * np.arange(n_frames) / n_frames
+
+
+@pytest.mark.parametrize("bin_index", [40, 70])
+def test_moving_rcs_undoes_range_and_wall(bin_index):
+    cfg = ChirpConfig()
+    r = _whole_cycle_target(cfg, bin_index)
+    a = two_way_amplitude(r, 0.5, wall_loss_db=3.0)
+    X = range_fft(if_frames(cfg, r[None, :], a, 0.0, np.random.default_rng(0)))
+    r_m, rcs_m2 = moving_rcs(X, cfg, wall_loss_db=3.0)
+    assert abs(r_m - r[0]) < range_resolution_m(cfg.bandwidth_hz)
+    assert 10 * np.log10(rcs_m2 / 0.5) == pytest.approx(0.0, abs=0.1)
+
+
+def test_moving_rcs_takes_the_noise_floor_off(rng):
+    # noise per bin after the Hann range FFT is noise_std^2 / 170, so the
+    # target bin holds about 2.7x the noise
+    cfg = ChirpConfig()
+    r = _whole_cycle_target(cfg, 60)
+    a = two_way_amplitude(r, 0.5)
+    noise_std = 8.0 * a[0]
+    rcs = [
+        moving_rcs(range_fft(if_frames(cfg, r[None, :], a, noise_std, rng)), cfg)[1]
+        for _ in range(20)
+    ]
+    assert 10 * np.log10(np.median(rcs) / 0.5) == pytest.approx(0.0, abs=0.3)
+
+
+def test_moving_rcs_is_zero_without_motion():
+    cfg = ChirpConfig()
+    x = if_frames(cfg, np.full((1, 100), 2.3), 1.0, 0.0, np.random.default_rng(0))
+    assert moving_rcs(range_fft(x), cfg)[1] < 1e-20
