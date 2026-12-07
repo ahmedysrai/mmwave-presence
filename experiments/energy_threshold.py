@@ -26,6 +26,14 @@ rest up to a child) and 3 to 10 mm (a shallow sleeper), a pet at 0.25 to
 0.67 Hz (a resting dog down to 15 breaths a minute) and 1 to 5 mm (a
 larger dog). Rates of 0.33 to 0.5 Hz and depths of 3 to 5 mm fit both.
 The default scene keeps the split ranges, so earlier tables still hold.
+
+RCS_OVERLAP, also assumed, replaces the one RCS per class with an RCS
+per window, drawn uniform in dB: a person at -10 to 0 dBsm (0.1 to
+1 m^2, posture and aspect; 0.5 m^2 is inside), a pet at -20 to -5 dBsm
+(0.01 to 0.3 m^2, a cat up to a large dog side on; 0.05 m^2 is inside).
+-10 to -5 dBsm fits both. It is drawn after range, rate, depth and
+breathing phase, and only when asked for, so without it every seed
+draws what it drew before.
 """
 
 import argparse
@@ -58,18 +66,29 @@ BREATH_OVERLAP = {
     "person": ((0.2, 0.5), (3e-3, 10e-3)),
     "pet": ((0.25, 0.67), (1e-3, 5e-3)),
 }
+# RCS range in dBsm per scene, drawn per window when rcs_db is given
+RCS_OVERLAP = {"person": (-10.0, 0.0), "pet": (-20.0, -5.0)}
 # test seed per scene; person and empty keep the seeds of the 2026-11-19 run
 TEST_SEED = {"empty": 3, "person": 2, "pet": 4, "fan": 5}
 
 
 def scene_targets(
-    cfg, kind, t, rng, fan_rcs_m2, isotropic_fan=False, breath=BREATH_SPLIT
+    cfg,
+    kind,
+    t,
+    rng,
+    fan_rcs_m2,
+    isotropic_fan=False,
+    breath=BREATH_SPLIT,
+    rcs_db=None,
 ):
     """Ranges and amplitudes, (n_targets, n_frames), of the moving targets.
 
     breath maps "person" and "pet" to their (rate Hz, depth m) ranges.
     Range, rate and depth are drawn in that order whichever is used, so a
-    seed gives the same range under either.
+    seed gives the same range under either. rcs_db, if given, maps them to
+    a (lo, hi) dBsm range drawn per window after those; None keeps
+    CHEST_RCS_M2 and PET_RCS_M2.
     """
     if kind == "empty":
         return np.empty((0, len(t))), np.empty((0, len(t)))
@@ -79,7 +98,10 @@ def scene_targets(
         r = breathing_range_m(
             t, r0, rng.uniform(f_lo, f_hi), rng.uniform(d_lo, d_hi), rng
         )
-        rcs_m2 = CHEST_RCS_M2 if kind == "person" else PET_RCS_M2
+        if rcs_db is None:
+            rcs_m2 = CHEST_RCS_M2 if kind == "person" else PET_RCS_M2
+        else:
+            rcs_m2 = 10 ** (rng.uniform(*rcs_db[kind]) / 10)
         return r[None, :], two_way_amplitude(r[None, :], rcs_m2, WALL_LOSS_DB)
     if kind == "fan":
         hub_m, rpm = rng.uniform(2.0, 4.0), rng.uniform(80, 200)
