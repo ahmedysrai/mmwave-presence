@@ -786,3 +786,45 @@ flag at 0.3 and 1.0, which no feature after the gate can fix. Next is to
 draw the RCS per window from overlapping ranges, so a large dog and a
 small adult can meet. The default outputs without `--rcs` are byte for
 byte the same as before.
+
+## 2026-12-07
+
+`energy_threshold.RCS_OVERLAP` draws each person's and pet's RCS per
+window, uniform in dB: a person at -10 to 0 dBsm (posture and aspect),
+a pet at -20 to -5 dBsm (a cat up to a large dog side on). Both ranges
+are assumed; -10 to -5 dBsm fits both. The draw comes after range,
+rate, depth and breathing phase, so each window's own range and
+breathing match the run without it, but the extra draw moves the rng
+on and later windows of the same seed differ. Default and `--overlap
+--rcs` outputs are byte for byte the same as before (checked).
+
+`classifier.py --overlap --rcs --rcs-overlap`, gated, rows true,
+offset 777; same with `--rcs` left out in brackets:
+
+    noise 0.1     empty  person     pet     fan
+    person           0   79 (82)  16 (11)  5 (7)
+    pet              6   10 (20)  82 (69)  2 (5)
+    fan              0    2 (2)    0 (0)  98 (98)
+    noise 0.3
+    person          11   65 (52)   8 (21) 16 (16)
+    pet             47   10 (8)   35 (33)  8 (12)
+    noise 1.0
+    person          60   25 (21)   2 (5)  13 (14)
+    pet             86    0 (0)   11 (10)  3 (4)
+
+Fit-set accuracy 0.68 (0.65 without the RCS feature; 0.75 with one
+RCS per class on 12-06). The rcs weight is still the largest for pet
+(-1.26); for person it is 0.79, close to depth's 0.63, which climbs
+back from 0.37.
+
+So with RCS spread over 10 and 15 dB that overlap by 5, the feature is
+worth about 13 more pets and 3 fewer people at 0.1, and 13 more people
+at 0.3. Person against pet at 0.1 is 79 / 82, against 99 / 98 when each
+class had one RCS. Some of the drop at 0.3 is the scene getting harder
+rather than the classifier: people down at -10 dBsm are 7 dB weaker
+than the 0.5 m^2 every person had before, and CFAR now misses 11 of them (0
+before). This is the table to quote for person against pet.
+
+Not yet checked: where in RCS the person/pet mistakes sit (if they are
+all in the -10 to -5 dBsm overlap, nothing after the gate can do
+better), and a source for either range.

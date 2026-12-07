@@ -20,7 +20,9 @@ With --rcs, a sixth: moving_rcs of the strongest bin in dB (floored at
 loss. The scene gives every person the same RCS (0.5 m^2) and every pet
 another (0.05 m^2), so this feature is handed the answer the way depth
 and rate were on the split scene; the number to read from it is how
-well the estimate survives range and noise.
+well the estimate survives range and noise. --rcs-overlap draws each
+person's and pet's RCS per window from energy_threshold.RCS_OVERLAP
+instead, where the two meet, for both the fit and the counted windows.
 
 In an empty room the last three are read off whatever noise bin is
 strongest; they are numbers like any other, and the classifier learns
@@ -56,6 +58,7 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --noise 0.3 --trials 200
     python experiments/classifier.py --no-gate
     python experiments/classifier.py --overlap --rcs
+    python experiments/classifier.py --overlap --rcs --rcs-overlap
 """
 
 import argparse
@@ -65,6 +68,7 @@ from energy_threshold import (
     BREATH_OVERLAP,
     BREATH_SPLIT,
     FAN_RCS_M2,
+    RCS_OVERLAP,
     TEST_SEED,
     WALL_LOSS_DB,
     WALL_M,
@@ -94,9 +98,9 @@ SPREAD_FLOOR_HZ = 6.0  # doppler_spread_hz default floor_hz
 RCS_FLOOR_DB = -40.0
 
 
-def window_features(cfg, kind, noise_std, rng, breath):
+def window_features(cfg, kind, noise_std, rng, breath, rcs_db):
     t = np.arange(N_FRAMES) * cfg.frame_period_s
-    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath=breath)
+    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath=breath, rcs_db=rcs_db)
     ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
     amps = np.vstack(
         [np.full((1, N_FRAMES), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
@@ -125,7 +129,7 @@ def window_features(cfg, kind, noise_std, rng, breath):
     return energy, fired, features
 
 
-def dataset(cfg, noise_levels, trials, seed_offset, breath):
+def dataset(cfg, noise_levels, trials, seed_offset, breath, rcs_db=None):
     """Features (n, 6), motion energy, CFAR flag, scene label and noise of
     every window."""
     x, energy, gate, y, noise = [], [], [], [], []
@@ -133,7 +137,7 @@ def dataset(cfg, noise_levels, trials, seed_offset, breath):
         for noise_std in noise_levels:
             rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
             for _ in range(trials):
-                e, g, f = window_features(cfg, kind, noise_std, rng, breath)
+                e, g, f = window_features(cfg, kind, noise_std, rng, breath, rcs_db)
                 x.append(f)
                 energy.append(e)
                 gate.append(g)
@@ -169,13 +173,21 @@ def main():
     ap.add_argument(
         "--rcs", action="store_true", help="add the moving_rcs feature (dB)"
     )
+    ap.add_argument(
+        "--rcs-overlap",
+        action="store_true",
+        help="draw person and pet RCS per window from overlapping ranges",
+    )
     args = ap.parse_args()
     cfg = ChirpConfig()
     breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
+    rcs_db = RCS_OVERLAP if args.rcs_overlap else None
 
-    x_fit, e_fit, g_fit, y_fit, n_fit = dataset(cfg, args.noise, args.trials, 0, breath)
+    x_fit, e_fit, g_fit, y_fit, n_fit = dataset(
+        cfg, args.noise, args.trials, 0, breath, rcs_db
+    )
     x_new, e_new, g_new, y_new, n_new = dataset(
-        cfg, args.noise, args.trials, args.seed_offset, breath
+        cfg, args.noise, args.trials, args.seed_offset, breath, rcs_db
     )
     n_features = len(FEATURES) if args.rcs else len(FEATURES) - 1
     x_fit, x_new = x_fit[:, :n_features], x_new[:, :n_features]

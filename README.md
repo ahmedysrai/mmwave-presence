@@ -85,8 +85,12 @@ R^4, so the 10 dB RCS gap between the simulated person and pet is no
 longer hidden in the 21 dB that range adds. With it as a sixth feature
 (`--rcs`) on the overlapping scene, noise 0.1 gives 99 people, 98 pets
 and 98 fans right. Every simulated person has the same RCS and every pet
-another, so this shows the estimate holds up over range and noise; how
-much real people and pets overlap in RCS is the next thing to model.
+another, so this shows the estimate holds up over range and noise.
+`--rcs-overlap` draws the RCS per window instead, a person at -10 to
+0 dBsm and a pet at -20 to -5 dBsm, so a small adult and a large dog
+can meet. Then noise 0.1 gives 79 people, 82 pets and 98 fans right
+(82, 69 and 98 without the RCS feature), and person against pet is
+back to being the hard part.
 
 ```
 pip install -e .[dev]
@@ -106,6 +110,7 @@ python experiments/classifier.py         # about 2 min
 python experiments/classifier.py --no-gate
 python experiments/classifier.py --overlap
 python experiments/classifier.py --overlap --rcs
+python experiments/classifier.py --overlap --rcs --rcs-overlap
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 
