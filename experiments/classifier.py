@@ -23,6 +23,8 @@ and rate were on the split scene; the number to read from it is how
 well the estimate survives range and noise. --rcs-overlap draws each
 person's and pet's RCS per window from energy_threshold.RCS_OVERLAP
 instead, where the two meet, for both the fit and the counted windows.
+--by-rcs adds, per noise level, the counted person and pet windows split
+into 5 dB bins of the RCS the scene drew, and where each went.
 
 In an empty room the last three are read off whatever noise bin is
 strongest; they are numbers like any other, and the classifier learns
@@ -59,9 +61,11 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --no-gate
     python experiments/classifier.py --overlap --rcs
     python experiments/classifier.py --overlap --rcs --rcs-overlap
+    python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
 """
 
 import argparse
+from itertools import pairwise
 
 import numpy as np
 from energy_threshold import (
@@ -115,6 +119,12 @@ def window_features(cfg, kind, noise_std, rng, breath, rcs_db):
     energy = motion_energy(X, cfg, R_MIN_M)
     fired = motion_cfar(p, N_FRAMES).any()
     _, rcs_m2 = moving_rcs(X, cfg, R_MIN_M, WALL_LOSS_DB)
+    # the RCS the scene drew, back out of two_way_amplitude; a fan's
+    # segments have no one RCS
+    if kind in ("person", "pet"):
+        true_db = 20 * np.log10(a[0, 0] * r[0, 0] ** 2) + 2 * WALL_LOSS_DB
+    else:
+        true_db = np.nan
     features = [
         10 * np.log10(p.max() / np.median(p)),
         10 * np.log10(max(score[far].max(), 1.0)),
@@ -126,21 +136,22 @@ def window_features(cfg, kind, noise_std, rng, breath, rcs_db):
         # the wall loss is the scene's; only a constant offset if it is wrong
         10 * np.log10(max(rcs_m2, 10 ** (RCS_FLOOR_DB / 10))),
     ]
-    return energy, fired, features
+    return energy, fired, features, true_db
 
 
 def dataset(cfg, noise_levels, trials, seed_offset, breath, rcs_db=None):
-    """Features (n, 6), motion energy, CFAR flag, scene label and noise of
-    every window."""
-    x, energy, gate, y, noise = [], [], [], [], []
+    """Features (n, 6), motion energy, CFAR flag, scene label, noise and
+    true RCS in dBsm (nan for empty and fan) of every window."""
+    x, energy, gate, y, noise, true_db = [], [], [], [], [], []
     for label, kind in enumerate(SCENES):
         for noise_std in noise_levels:
             rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
             for _ in range(trials):
-                e, g, f = window_features(cfg, kind, noise_std, rng, breath, rcs_db)
+                e, g, f, d = window_features(cfg, kind, noise_std, rng, breath, rcs_db)
                 x.append(f)
                 energy.append(e)
                 gate.append(g)
+                true_db.append(d)
             y += [label] * trials
             noise += [noise_std] * trials
     return (
@@ -149,6 +160,7 @@ def dataset(cfg, noise_levels, trials, seed_offset, breath, rcs_db=None):
         np.array(gate),
         np.array(y),
         np.array(noise),
+        np.array(true_db),
     )
 
 
@@ -156,6 +168,23 @@ def print_matrix(m, cols):
     print("          " + "".join(f"{c:>8s}" for c in cols))
     for name, row in zip(SCENES, m):
         print(f"  {name:8s}" + "".join(f"{v:8d}" for v in row))
+
+
+def print_by_rcs(y, pred, true_db, edges_db):
+    """Person and pet windows by the RCS the scene drew: how many, and
+    where each went."""
+    print("  true dBsm      n   empty  person     pet     fan")
+    for label in (1, 2):
+        print(f"  {SCENES[label]}")
+        for lo, hi in pairwise(edges_db):
+            sel = (y == label) & (true_db >= lo) & (true_db < hi)
+            if not sel.any():
+                continue
+            counts = np.bincount(pred[sel], minlength=4)
+            print(
+                f"  {lo:4.0f} to {hi:3.0f} {sel.sum():6d}"
+                + "".join(f"{v:8d}" for v in counts)
+            )
 
 
 def main():
@@ -178,15 +207,20 @@ def main():
         action="store_true",
         help="draw person and pet RCS per window from overlapping ranges",
     )
+    ap.add_argument(
+        "--by-rcs",
+        action="store_true",
+        help="break the person and pet rows down by true RCS (5 dB bins)",
+    )
     args = ap.parse_args()
     cfg = ChirpConfig()
     breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
     rcs_db = RCS_OVERLAP if args.rcs_overlap else None
 
-    x_fit, e_fit, g_fit, y_fit, n_fit = dataset(
+    x_fit, e_fit, g_fit, y_fit, n_fit, _ = dataset(
         cfg, args.noise, args.trials, 0, breath, rcs_db
     )
-    x_new, e_new, g_new, y_new, n_new = dataset(
+    x_new, e_new, g_new, y_new, n_new, d_new = dataset(
         cfg, args.noise, args.trials, args.seed_offset, breath, rcs_db
     )
     n_features = len(FEATURES) if args.rcs else len(FEATURES) - 1
@@ -220,6 +254,9 @@ def main():
         print("energy threshold")
         m = confusion_matrix(y_new[sel], base, 4)[:, :2]
         print_matrix(m, ["empty", "present"])
+        if args.by_rcs:
+            print("classifier by true RCS")
+            print_by_rcs(y_new[sel], pred[sel], d_new[sel], np.arange(-20, 1, 5))
 
 
 if __name__ == "__main__":

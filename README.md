@@ -90,7 +90,10 @@ another, so this shows the estimate holds up over range and noise.
 0 dBsm and a pet at -20 to -5 dBsm, so a small adult and a large dog
 can meet. Then noise 0.1 gives 79 people, 82 pets and 98 fans right
 (82, 69 and 98 without the RCS feature), and person against pet is
-back to being the hard part.
+back to being the hard part. `--by-rcs` splits the person and pet rows
+by the RCS each window was given: at noise 0.1 every person read as a
+pet and every pet read as a person was drawn in the -10 to -5 dBsm band
+the two ranges share.
 
 ```
 pip install -e .[dev]
@@ -111,6 +114,7 @@ python experiments/classifier.py --no-gate
 python experiments/classifier.py --overlap
 python experiments/classifier.py --overlap --rcs
 python experiments/classifier.py --overlap --rcs --rcs-overlap
+python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

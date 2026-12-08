@@ -828,3 +828,50 @@ before). This is the table to quote for person against pet.
 Not yet checked: where in RCS the person/pet mistakes sit (if they are
 all in the -10 to -5 dBsm overlap, nothing after the gate can do
 better), and a source for either range.
+
+## 2026-12-08
+
+Where the person/pet mistakes of 12-07 sit in RCS. `classifier.py
+--by-rcs` backs the drawn RCS out of each window's amplitude (checked:
+person -10.0 to -0.8, pet -18.4 to -5.7 dBsm on 20 fit windows; -3.0
+and -13.0 exactly without `--rcs-overlap`) and splits the counted
+person and pet rows into 5 dB bins. Same run as 12-07 (`--overlap
+--rcs --rcs-overlap`, offset 777), so the full matrices are unchanged;
+default output byte for byte the same (checked).
+
+    noise 0.1     n  empty  person  pet  fan
+    person
+      -10 to -5  58      0      39   16    3
+       -5 to  0  42      0      40    0    2
+    pet
+      -20 to -15 31      6       0   25    0
+      -15 to -10 34      0       0   32    2
+      -10 to -5  35      0      10   25    0
+    noise 0.3
+    person
+      -10 to -5  58     11      30    8    9
+       -5 to  0  42      0      35    0    7
+    pet
+      -20 to -15 31     25       0    5    1
+      -15 to -10 34     16       1   14    3
+      -10 to -5  35      6       9   16    4
+
+At 0.1 all 16 people read as pets and all 10 pets read as people were
+drawn in the shared -10 to -5 dBsm band. Outside it person/pet is 40 of
+42 people and 57 of 65 pets right, and no window crosses between the
+two; the rest are fans (2 and 2) and quiet pets CFAR misses (6, all
+under -15 dBsm). Inside it the classifier still gets 39 of 58 people and
+25 of 35 pets, about 69 % against the 50 % RCS alone would give there,
+so depth and rate carry that much once RCS stops helping.
+
+At 0.3 the same holds for person against pet (8 and 9 crossings, 1
+pet at -15 to -10 read as a person), but the losses that grow are CFAR
+misses at low RCS: 11 people in the bottom band, 25 of 31 pets under
+-15 dBsm. At 1.0 the gate misses most windows in every band (38 of 58
+and 22 of 42 people), so the split by RCS says little there.
+
+So with these assumed ranges, the person/pet errors at 0.1 are the
+overlap and nothing else; the next feature has to tell a small adult
+from a large dog at the same RCS, and depth and rate already do part of
+it. The size of the overlap is the scene's assumption, which makes a
+source for the two ranges the next thing worth having.
