@@ -118,4 +118,5 @@ python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 
-Results so far are in NOTES.md.
+Results so far are in NOTES.md. HOW_IT_WORKS.md walks through the chain,
+why each step is done the way it is, and what the simulation assumes.
