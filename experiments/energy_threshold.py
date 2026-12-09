@@ -34,6 +34,18 @@ per window, drawn uniform in dB: a person at -10 to 0 dBsm (0.1 to
 -10 to -5 dBsm fits both. It is drawn after range, rate, depth and
 breathing phase, and only when asked for, so without it every seed
 draws what it drew before.
+
+The person range has a measurement to check it against: Schubert,
+Kunert, Menzel, Fortuny-Guasch and Chareau, "Human RCS Measurements and
+Dummy Requirements for the Assessment of Radar Based Active Pedestrian
+Safety Systems", IRS 2013. Three adults in an anechoic chamber, standing,
+in two gait poses and in several sets of clothing, averaged over
+frequency and azimuth: -5.9 to -7.4 dBsm at 76-81 GHz and -3.6 to
+-5.2 dBsm at 23-28 GHz. At single aspects the 76-81 GHz polar plots run
+from -16 to +1 dBsm. 60 GHz sits between the two bands, so -10 to 0 dBsm
+holds the averages but leaves out the deepest aspect nulls, and
+CHEST_RCS_M2 (-3 dBsm) is about 3 dB above the averages. The pet range
+is still an assumption.
 """
 
 import argparse

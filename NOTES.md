@@ -875,3 +875,31 @@ overlap and nothing else; the next feature has to tell a small adult
 from a large dog at the same RCS, and depth and rate already do part of
 it. The size of the overlap is the scene's assumption, which makes a
 source for the two ranges the next thing worth having.
+
+## 2026-12-09
+
+Source for the person RCS range. The JRC report EUR 25762 would not
+download here; the IRS 2013 paper by Schubert, Kunert, Menzel,
+Fortuny-Guasch and Chareau (same JRC measurements, plus Bosch) did.
+Three adults, anechoic chamber, 5 deg azimuth steps, frequency and
+azimuth averaged:
+
+    band         standing, per person    all poses and clothing
+    23-28 GHz    -4.0 to -5.2 dBsm       -3.6 to -5.2 (mean -4.3)
+    76-81 GHz    -6.1 to -6.9 dBsm       -5.9 to -7.4 (mean -6.6)
+
+Single aspects at 76-81 GHz: -16 to +1 dBsm (min/max of the polar plots).
+Clothing moved the average by less than 1 dB.
+
+Against the scene: RCS_OVERLAP person -10 to 0 dBsm holds every average
+with room either side; at 60 GHz the average is likely between -4 and
+-7. It leaves out the aspect nulls down to -16, so a person standing
+side on in a null is not in the scene. CHEST_RCS_M2 = 0.5 m^2 is
+-3 dBsm, about 3 dB above the measured averages, which flatters every
+detection table that uses the default scene by that much. These are
+standing adults seen whole; a seated or lying person, and the share of
+the return that moves with breathing, are not measured here.
+
+No measurement found yet for cats or dogs, so the pet range stays
+assumed. No code change; the docstring of energy_threshold.py now cites
+the paper.
