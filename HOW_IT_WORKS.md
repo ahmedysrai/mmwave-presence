@@ -100,7 +100,7 @@ Doppler ($J_0^2$ of the phase swing) and the Hann scalloping loss.
 
 ## What is simulated, and where it flatters the method
 
-Everything is simulated. The radar settings are an assumed
+Every signal here comes from the simulator. The radar settings are an assumed
 configuration inside the TI IWR6843 limits (datasheet SWRS219F, device
 comparison table: 60 to 64 GHz, 10 MHz maximum IF, 12.5 Msps maximum
 complex sampling): 60 MHz/us slope, 256 samples at 5 Msps, one chirp
@@ -220,3 +220,50 @@ The empty rooms give 1 false alarm in 100 at every noise level, and it
 is the same window each time, since the empty scene draws the same
 noise scaled. That is consistent with the 1 % CFAR design, and 100
 windows are too few to say more.
+
+## Known limits
+
+Weak pets are the largest loss. At noise 0.3 CFAR misses 59 of 100 pets
+on the default scene, and with `--rcs-overlap` 25 of the 31 pets drawn
+under -15 dBsm. Nothing after the gate sees those windows, so a better
+classifier cannot get them back; only more signal can (more chirps per
+frame, more receive channels, a longer window).
+
+Person against pet at the same RCS rests on depth and rate. In the
+shared -10 to -5 dBsm band the classifier gets about 69 % of people
+and pets right at noise 0.1, where RCS alone would give 50 %. How wide
+that band is in a real home is the scene's assumption: the person range
+has a measured source, the pet range has none.
+
+Some numbers lean the scene's way. The default person is about 3 dB
+stronger than the measured average (see above), the fan results follow
+from an assumed blade RCS, and breathing is a clean sine with no body
+movement. The radar has one receive channel and no angle, so two
+targets at the same range would merge into one bin, and every window
+holds at most one target anyway.
+
+The classifier is linear (softmax over six standardised features) and
+fits 0.68 of its own training windows on the hardest scene. Products of
+the features did not help on the 2026-12-03 scene; a non-linear model
+has not been tried.
+
+The 1 % false alarm rate for empty rooms is the CFAR design figure. The
+runs here show 1 in 100, which agrees, but 100 empty windows cannot
+tell 1 % from 0.3 % or 3 %.
+
+The datasheet's maximum ramp rate has not been checked against the
+60 MHz/us slope used here; the IF and sampling limits have.
+
+## Next steps
+
+- Count the empty-room false alarm rate of the gated classifier on a
+  few thousand windows rather than 100.
+- Run the person rows with the person RCS lowered to the measured
+  average (about -6.5 dBsm) as an option, keeping the default so the
+  older tables still hold, and see what the person rows lose.
+- Find a measured RCS for cats and dogs, or say plainly that the pet
+  range stays a guess.
+- Look at why some pets read as fan at noise 0.1 (7 of 100 on the
+  default scene).
+- Plot the confusion matrices and the RCS split from the scripts, so
+  the results above have figures behind them.
