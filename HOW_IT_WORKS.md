@@ -149,3 +149,74 @@ Which numbers have a source:
   averaged over a turn) are assumptions with no measurement behind them.
   The blade RCS is the weakest of these, and it sets how many fans the
   energy detector passes.
+
+## Results, and the command behind each
+
+All counts are out of 100 windows per scene and noise level. The noise
+level is the standard deviation of the white noise on each IF sample;
+its scale is arbitrary, so read 0.1, 0.3, 1.0 and 3.0 as easy, harder,
+hard and near the edge rather than as a distance or a wall. A person at
+noise 1.0 is seen when nearer than about 2.5 m and lost beyond 3.5 m
+(NOTES.md, 2026-11-19). Every table below was rerun on 2026-12-10 and
+matches NOTES.md. The classifier tables are counted on windows from
+seed offset 777, which none of its weights were fitted on; the
+detection and breathing numbers use the default seeds, with each
+threshold set on a validation seed and counted on a separate test seed.
+
+For detection, the baseline (motion energy against the largest of 100
+empty rooms at the same noise level) passes 99 pets and 100 fans as
+present at noise 0.1, and at noise 1.0 sees 51 people, 11 pets and 17
+fans. `python experiments/energy_threshold.py` (default seeds, about
+40 s). With the threshold learned at 1.0, the same check fires on all
+100 empty rooms at 3.0; CFAR over range fires on none and still finds
+12 people. `python experiments/cfar_range.py` (about 45 s).
+
+Against fans, the low-band score with `--pool 8` and its threshold at the 99th
+percentile of 1000 empty rooms passes no fan at any noise level and
+keeps 100 people at 0.1 and 49 at 1.0 (energy: 51).
+`python experiments/low_band.py --empty 1000 --quantile 0.99 --pool 8`
+(about 2 min). The figure in the README, `figures/fan_spectrum.png`,
+comes from `python experiments/fan_spectrum.py`.
+
+The breathing rate, with the auto low-pass cut, is within 1 breath a
+minute of the simulated rate on CFAR-flagged windows for 100 % at 0.1,
+98 % at 0.3, 82 % at 1.0; pets 85 % at 0.1 and 79 % at 0.3.
+`python experiments/breathing_rate.py` (about 15 s). The auto cut was
+tuned on these windows; NOTES.md (2026-12-01) has it on held-out ones,
+from `--seed-offset 777`.
+
+The classifier, gated by CFAR, on the default scene:
+
+| noise | empty right | people right | pets right | fans right |
+|------:|------------:|-------------:|-----------:|-----------:|
+| 0.1   | 99          | 98           | 86         | 98         |
+| 0.3   | 99          | 96           | 35         | 92         |
+| 1.0   | 99          | 45           | 2          | 16         |
+
+`python experiments/classifier.py` (about 2 min). At 0.3 and 1.0 most
+pets and fans are missed by CFAR and come out as empty (59 and 93
+pets), which is a detection limit, not a naming one. The energy
+baseline on the same windows calls every pet and fan it sees present.
+On this scene person and pet breathing do not overlap, so the person
+and pet columns are kinder than they should be.
+
+The table to quote for person against pet is the hardest scene, where
+breathing and RCS both overlap:
+
+| noise | people right | read as pet | pets right | read as person | fans right |
+|------:|-------------:|------------:|-----------:|---------------:|-----------:|
+| 0.1   | 79           | 16          | 82         | 10             | 98         |
+| 0.3   | 65           | 8           | 35         | 10             | 94         |
+| 1.0   | 25           | 2           | 11         | 0              | 16         |
+
+`python experiments/classifier.py --overlap --rcs --rcs-overlap`
+(about 2 min). Adding `--by-rcs` splits the person and pet rows by
+the RCS each window was given: at 0.1 every person read as a pet and
+every pet read as a person was drawn in the -10 to -5 dBsm band the
+two ranges share. Outside that band 40 of 42 people and 57 of 65 pets
+are right.
+
+The empty rooms give 1 false alarm in 100 at every noise level, and it
+is the same window each time, since the empty scene draws the same
+noise scaled. That is consistent with the 1 % CFAR design, and 100
+windows are too few to say more.
