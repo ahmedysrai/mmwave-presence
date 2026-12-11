@@ -95,6 +95,13 @@ by the RCS each window was given: at noise 0.1 every person read as a
 pet and every pet read as a person was drawn in the -10 to -5 dBsm band
 the two ranges share.
 
+![Classifier confusion matrices with overlapping breathing and RCS](figures/confusion_overlap_rcs_rcs-overlap.png)
+
+Rows are the true scene and columns what the gated classifier said, on
+100 held-out windows per scene at each noise level. `--plot` writes this
+figure for any combination of flags; the default scene's is
+`figures/confusion.png`.
+
 ```
 pip install -e .[dev]
 pytest
@@ -109,11 +116,11 @@ python experiments/breathing_rate.py --lowpass 2
 python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
 python experiments/person_vs_pet.py      # about 25 s
 python experiments/person_vs_pet.py --overlap
-python experiments/classifier.py         # about 2 min
+python experiments/classifier.py --plot  # about 2 min, writes figures/
 python experiments/classifier.py --no-gate
 python experiments/classifier.py --overlap
 python experiments/classifier.py --overlap --rcs
-python experiments/classifier.py --overlap --rcs --rcs-overlap
+python experiments/classifier.py --overlap --rcs --rcs-overlap --plot
 python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```

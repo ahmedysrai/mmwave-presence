@@ -62,10 +62,15 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --overlap --rcs
     python experiments/classifier.py --overlap --rcs --rcs-overlap
     python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
+
+--plot writes the classifier matrices, one panel per noise level, to
+figures/confusion.png, with the flags in the name (for example
+figures/confusion_overlap_rcs_rcs-overlap.png).
 """
 
 import argparse
 from itertools import pairwise
+from pathlib import Path
 
 import numpy as np
 from energy_threshold import (
@@ -100,6 +105,7 @@ N_FRAMES = 400
 POOL_BINS = 8
 SPREAD_FLOOR_HZ = 6.0  # doppler_spread_hz default floor_hz
 RCS_FLOOR_DB = -40.0
+FIG_DIR = Path(__file__).resolve().parent.parent / "figures"
 
 
 def window_features(cfg, kind, noise_std, rng, breath, rcs_db):
@@ -187,6 +193,44 @@ def print_by_rcs(y, pred, true_db, edges_db):
             )
 
 
+def fig_name(args, stem):
+    """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate].png"""
+    flags = [
+        ("overlap", args.overlap),
+        ("rcs", args.rcs),
+        ("rcs-overlap", args.rcs_overlap),
+        ("no-gate", args.no_gate),
+    ]
+    return FIG_DIR / ("_".join([stem] + [f for f, on in flags if on]) + ".png")
+
+
+def plot_matrices(matrices, noise_levels, title, path):
+    """One panel per noise level, shaded by row share, counts written in."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, len(matrices), figsize=(6, 2.8), squeeze=False)
+    for ax, m, noise_std in zip(axes[0], matrices, noise_levels):
+        share = m / np.maximum(m.sum(axis=1, keepdims=True), 1)
+        ax.imshow(share, cmap="Blues", vmin=0, vmax=1)
+        for i, j in np.ndindex(m.shape):
+            colour = "white" if share[i, j] > 0.6 else "black"
+            ax.text(j, i, m[i, j], ha="center", va="center", fontsize=7, c=colour)
+        ax.set_xticks(range(len(SCENES)), SCENES, rotation=90, fontsize=7)
+        ax.set_yticks(range(len(SCENES)), SCENES, fontsize=7)
+        ax.set_title(f"noise {noise_std:g}", fontsize=8)
+        ax.set_xlabel("predicted", fontsize=7)
+    axes[0, 0].set_ylabel("true", fontsize=7)
+    fig.suptitle(title, fontsize=8)
+    fig.tight_layout()
+    path.parent.mkdir(exist_ok=True)
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+    print(f"wrote {path.relative_to(path.parent.parent)}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--trials", type=int, default=100)
@@ -211,6 +255,11 @@ def main():
         "--by-rcs",
         action="store_true",
         help="break the person and pet rows down by true RCS (5 dB bins)",
+    )
+    ap.add_argument(
+        "--plot",
+        action="store_true",
+        help="write the classifier confusion matrices to figures/",
     )
     args = ap.parse_args()
     cfg = ChirpConfig()
@@ -244,19 +293,30 @@ def main():
         print(f"  {name:10s}" + "".join(f"{v:8.2f}" for v in w))
     print(f"fit-set accuracy {np.mean(fit_pred == y_fit):.2f}")
 
+    matrices = []
     for noise_std in args.noise:
         sel = n_new == noise_std
         thr = e_fit[(y_fit == 0) & (n_fit == noise_std)].max()
         base = (e_new[sel] > thr).astype(int)
         print(f"\nnoise {noise_std}, seed offset {args.seed_offset}, rows true")
         print("classifier")
-        print_matrix(confusion_matrix(y_new[sel], pred[sel], 4), SCENES)
+        matrices.append(confusion_matrix(y_new[sel], pred[sel], 4))
+        print_matrix(matrices[-1], SCENES)
         print("energy threshold")
         m = confusion_matrix(y_new[sel], base, 4)[:, :2]
         print_matrix(m, ["empty", "present"])
         if args.by_rcs:
             print("classifier by true RCS")
             print_by_rcs(y_new[sel], pred[sel], d_new[sel], np.arange(-20, 1, 5))
+
+    if args.plot:
+        name = fig_name(args, "confusion")
+        scene = name.stem.removeprefix("confusion").replace("_", " --").strip()
+        title = (
+            f"classifier.py {scene or '(default scene)'}: {args.trials} windows "
+            f"per scene and noise, seed offset {args.seed_offset}"
+        )
+        plot_matrices(matrices, args.noise, title, name)
 
 
 if __name__ == "__main__":
