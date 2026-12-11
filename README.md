@@ -100,7 +100,10 @@ the two ranges share.
 Rows are the true scene and columns what the gated classifier said, on
 100 held-out windows per scene at each noise level. `--plot` writes this
 figure for any combination of flags; the default scene's is
-`figures/confusion.png`.
+`figures/confusion.png`. With `--by-rcs` it also plots the share of
+people and pets named correctly in each 5 dB band of drawn RCS:
+
+![Person and pet results by drawn RCS](figures/by_rcs_overlap_rcs_rcs-overlap.png)
 
 ```
 pip install -e .[dev]
@@ -121,7 +124,7 @@ python experiments/classifier.py --no-gate
 python experiments/classifier.py --overlap
 python experiments/classifier.py --overlap --rcs
 python experiments/classifier.py --overlap --rcs --rcs-overlap --plot
-python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
+python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs --plot
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

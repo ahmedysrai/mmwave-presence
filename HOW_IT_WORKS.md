@@ -214,7 +214,10 @@ breathing and RCS both overlap:
 the RCS each window was given: at 0.1 every person read as a pet and
 every pet read as a person was drawn in the -10 to -5 dBsm band the
 two ranges share. Outside that band 40 of 42 people and 57 of 65 pets
-are right.
+are right. With `--plot` as well, the script draws the matrices to
+`figures/confusion_overlap_rcs_rcs-overlap.png` and the split by RCS to
+`figures/by_rcs_overlap_rcs_rcs-overlap.png`; `--plot` alone on the
+default scene gives `figures/confusion.png`.
 
 The empty rooms give 1 false alarm in 100 at every noise level, and it
 is the same window each time, since the empty scene draws the same
@@ -265,5 +268,3 @@ The datasheet's maximum ramp rate has not been checked against the
   range stays a guess.
 - Look at why some pets read as fan at noise 0.1 (7 of 100 on the
   default scene).
-- Plot the confusion matrices and the RCS split from the scripts, so
-  the results above have figures behind them.

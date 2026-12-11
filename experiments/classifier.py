@@ -65,7 +65,9 @@ where they overlap, for both the fit and the counted windows.
 
 --plot writes the classifier matrices, one panel per noise level, to
 figures/confusion.png, with the flags in the name (for example
-figures/confusion_overlap_rcs_rcs-overlap.png).
+figures/confusion_overlap_rcs_rcs-overlap.png). With --by-rcs it also
+writes the share of people and pets named correctly per 5 dB RCS bin to
+figures/by_rcs_<flags>.png.
 """
 
 import argparse
@@ -231,6 +233,41 @@ def plot_matrices(matrices, noise_levels, title, path):
     print(f"wrote {path.relative_to(path.parent.parent)}")
 
 
+def plot_by_rcs(results, edges_db, title, path):
+    """Share of person and pet windows named correctly per RCS bin, one
+    line per noise level. results: (noise, y, pred, true_db) per level."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    shared_db = (RCS_OVERLAP["person"][0], RCS_OVERLAP["pet"][1])
+    centres = (edges_db[:-1] + edges_db[1:]) / 2
+    fig, axes = plt.subplots(1, 2, figsize=(6, 3), sharey=True)
+    for ax, label in zip(axes, (1, 2)):
+        ax.axvspan(*shared_db, color="0.9", label="shared band")
+        for noise_std, y, pred, true_db in results:
+            share = np.full(len(centres), np.nan)
+            for k, (lo, hi) in enumerate(pairwise(edges_db)):
+                sel = (y == label) & (true_db >= lo) & (true_db < hi)
+                if sel.any():
+                    share[k] = np.mean(pred[sel] == label)
+            ax.plot(centres, share, "o-", ms=3, lw=1, label=f"noise {noise_std:g}")
+        ax.set_title(f"{SCENES[label]} named {SCENES[label]}", fontsize=8)
+        ax.set_xlabel("RCS drawn for the window (dBsm)", fontsize=7)
+        ax.set_xticks(edges_db)
+        ax.tick_params(labelsize=7)
+        ax.set_ylim(0, 1.02)
+    axes[0].set_ylabel("share of windows in the 5 dB bin", fontsize=7)
+    axes[0].legend(fontsize=7, loc="upper left")
+    fig.suptitle(title, fontsize=8)
+    fig.tight_layout()
+    path.parent.mkdir(exist_ok=True)
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+    print(f"wrote {path.relative_to(path.parent.parent)}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--trials", type=int, default=100)
@@ -294,6 +331,8 @@ def main():
     print(f"fit-set accuracy {np.mean(fit_pred == y_fit):.2f}")
 
     matrices = []
+    by_rcs = []
+    edges_db = np.arange(-20, 1, 5)
     for noise_std in args.noise:
         sel = n_new == noise_std
         thr = e_fit[(y_fit == 0) & (n_fit == noise_std)].max()
@@ -307,7 +346,8 @@ def main():
         print_matrix(m, ["empty", "present"])
         if args.by_rcs:
             print("classifier by true RCS")
-            print_by_rcs(y_new[sel], pred[sel], d_new[sel], np.arange(-20, 1, 5))
+            print_by_rcs(y_new[sel], pred[sel], d_new[sel], edges_db)
+            by_rcs.append((noise_std, y_new[sel], pred[sel], d_new[sel]))
 
     if args.plot:
         name = fig_name(args, "confusion")
@@ -317,6 +357,9 @@ def main():
             f"per scene and noise, seed offset {args.seed_offset}"
         )
         plot_matrices(matrices, args.noise, title, name)
+        if args.by_rcs:
+            name = fig_name(args, "by_rcs")
+            plot_by_rcs(by_rcs, edges_db, title, name)
 
 
 if __name__ == "__main__":
