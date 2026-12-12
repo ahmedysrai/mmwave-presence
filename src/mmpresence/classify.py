@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import minimize
 from scipy.special import logsumexp
+from scipy.stats import beta
 
 
 @dataclass
@@ -75,3 +76,18 @@ def confusion_matrix(y_true, y_pred, n_classes):
     m = np.zeros((n_classes, n_classes), dtype=int)
     np.add.at(m, (np.asarray(y_true), np.asarray(y_pred)), 1)
     return m
+
+
+def rate_interval(k, n, conf=0.95):
+    """Clopper-Pearson interval for a rate seen as k events in n trials.
+
+    Exact (beta quantiles), so it never covers less than conf; with k = 0
+    the lower end is 0 and the upper end is 1 - ((1 - conf) / 2) ** (1 / n),
+    about 3.7 / n at 95 %. Returns (low, high).
+    """
+    if not 0 <= k <= n or n < 1:
+        raise ValueError(f"need 0 <= k <= n and n >= 1, got k={k}, n={n}")
+    a = (1 - conf) / 2
+    low = beta.ppf(a, k, n - k + 1) if k > 0 else 0.0
+    high = beta.ppf(1 - a, k + 1, n - k) if k < n else 1.0
+    return float(low), float(high)

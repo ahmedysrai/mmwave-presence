@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from mmpresence.classify import confusion_matrix, fit_softmax
+from mmpresence.classify import confusion_matrix, fit_softmax, rate_interval
 
 
 def blobs(rng, n=200):
@@ -86,3 +86,33 @@ def test_fit_lands_where_the_stated_objective_is_flat():
 def test_confusion_matrix_counts_true_rows_against_predicted_columns():
     m = confusion_matrix([0, 0, 1, 2, 2, 2], [0, 1, 1, 2, 0, 2], 3)
     assert m.tolist() == [[1, 1, 0], [0, 1, 0], [1, 0, 2]]
+
+
+def test_rate_interval_with_no_events_has_the_closed_form_upper_end():
+    low, high = rate_interval(0, 100)
+    assert low == 0.0
+    assert high == pytest.approx(1 - 0.025 ** (1 / 100))
+
+
+def test_rate_interval_is_mirrored_for_k_and_n_minus_k():
+    low, high = rate_interval(3, 50)
+    low2, high2 = rate_interval(47, 50)
+    assert (low, high) == pytest.approx((1 - high2, 1 - low2))
+
+
+def test_rate_interval_covers_at_least_the_stated_share():
+    # exact coverage over every k for a true rate of 2 % in 300 trials
+    from scipy.stats import binom
+
+    n, p = 300, 0.02
+    covered = sum(
+        binom.pmf(k, n, p)
+        for k in range(n + 1)
+        if rate_interval(k, n)[0] <= p <= rate_interval(k, n)[1]
+    )
+    assert covered >= 0.95
+
+
+def test_rate_interval_rejects_k_outside_0_to_n():
+    with pytest.raises(ValueError):
+        rate_interval(5, 4)
