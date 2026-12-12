@@ -219,10 +219,16 @@ are right. With `--plot` as well, the script draws the matrices to
 `figures/by_rcs_overlap_rcs_rcs-overlap.png`; `--plot` alone on the
 default scene gives `figures/confusion.png`.
 
-The empty rooms give 1 false alarm in 100 at every noise level, and it
-is the same window each time, since the empty scene draws the same
-noise scaled. That is consistent with the 1 % CFAR design, and 100
-windows are too few to say more.
+On 3000 empty windows per noise level the gated classifier raises 27
+alarms: 0.90 %, with a 95 % interval of 0.59 to 1.31 %, against the
+1 % CFAR design. The count is the same at every noise level, window
+for window, since the empty scene draws the same noise scaled and CFAR
+does not depend on scale. 26 of the 27 are named fan and one pet, so
+an empty room almost never reads as a person here. The baseline's
+energy threshold, the largest of 100 empty windows on the fit seeds,
+passes 76 of the same 3000 (2.5 %): a maximum of 100 draws is a noisy
+place to set a threshold.
+`python experiments/classifier.py --empty 3000` (about 6 min).
 
 ## Known limits
 
@@ -250,17 +256,16 @@ fits 0.68 of its own training windows on the hardest scene. Products of
 the features did not help on the 2026-12-03 scene; a non-linear model
 has not been tried.
 
-The 1 % false alarm rate for empty rooms is the CFAR design figure. The
-runs here show 1 in 100, which agrees, but 100 empty windows cannot
-tell 1 % from 0.3 % or 3 %.
+The empty-room false alarm rate, 0.59 to 1.31 % on 3000 windows,
+holds for this scene's room: a static wall and white noise. Anything
+that moves in a real empty room (curtains, a plant in a draught, a
+heater's air) is not simulated, and those would read as fan or worse.
 
 The datasheet's maximum ramp rate has not been checked against the
 60 MHz/us slope used here; the IF and sampling limits have.
 
 ## Next steps
 
-- Count the empty-room false alarm rate of the gated classifier on a
-  few thousand windows rather than 100.
 - Run the person rows with the person RCS lowered to the measured
   average (about -6.5 dBsm) as an option, keeping the default so the
   older tables still hold, and see what the person rows lose.

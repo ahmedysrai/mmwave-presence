@@ -903,3 +903,29 @@ the return that moves with breathing, are not measured here.
 No measurement found yet for cats or dogs, so the pet range stays
 assumed. No code change; the docstring of energy_threshold.py now cites
 the paper.
+
+## 2026-12-12
+
+False alarm rate of the gated classifier on more empty windows. The
+matrices only had 100 per noise level, which cannot tell 1 % from 0.3 %
+or 3 %. classifier.py --empty 3000, default scene, seed offset 777:
+
+    noise   alarms    rate   95 % interval   person  pet  fan   energy
+      0.1       27   0.90%   0.59% to 1.31%        0    1   26       76
+      0.3       27   0.90%   0.59% to 1.31%        0    1   26       76
+        1       27   0.90%   0.59% to 1.31%        0    1   26       76
+
+The interval is Clopper-Pearson (classify.rate_interval). It holds the
+1 % design. The rows are the same at every noise level because the
+empty scene draws the same noise scaled and CFAR is scale free, so one
+noise level would have done; the run time is the cost of not assuming
+it. The alarms are almost all named fan: white noise has a flat
+Doppler spectrum, and so does a fan once its flashes alias, so that is
+the class the softmax has seen look like this.
+
+The energy baseline passes 76 of 3000 (2.5 %), not the 1 % its
+threshold looks like it should give. The threshold is the largest of
+100 empty windows on the fit seeds, and the chance that a new window
+beats the maximum of 100 is 1/101 only on average over fit sets; this
+fit set's maximum landed low. A quantile of a few thousand windows would
+be steadier, as low_band.py found for the score on 2026-11-26.

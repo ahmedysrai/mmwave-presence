@@ -62,6 +62,13 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --overlap --rcs
     python experiments/classifier.py --overlap --rcs --rcs-overlap
     python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
+    python experiments/classifier.py --empty 3000  # about 6 min
+
+--empty N draws N empty windows per noise level from the counted seed
+and prints how many raise an alarm, with a 95 % Clopper-Pearson
+interval, what the classifier names them, and how many pass the
+baseline's energy threshold. The first --trials of them are the empty
+rows of the matrices.
 
 --plot writes the classifier matrices, one panel per noise level, to
 figures/confusion.png, with the flags in the name (for example
@@ -88,7 +95,7 @@ from energy_threshold import (
 )
 
 from mmpresence.cfar import motion_cfar
-from mmpresence.classify import confusion_matrix, fit_softmax
+from mmpresence.classify import confusion_matrix, fit_softmax, rate_interval
 from mmpresence.doppler import doppler_axis_hz, doppler_fft, low_band_score
 from mmpresence.rangeproc import (
     motion_energy,
@@ -147,11 +154,12 @@ def window_features(cfg, kind, noise_std, rng, breath, rcs_db):
     return energy, fired, features, true_db
 
 
-def dataset(cfg, noise_levels, trials, seed_offset, breath, rcs_db=None):
+def dataset(cfg, noise_levels, trials, seed_offset, breath, rcs_db=None, kinds=SCENES):
     """Features (n, 6), motion energy, CFAR flag, scene label, noise and
     true RCS in dBsm (nan for empty and fan) of every window."""
     x, energy, gate, y, noise, true_db = [], [], [], [], [], []
-    for label, kind in enumerate(SCENES):
+    for kind in kinds:
+        label = SCENES.index(kind)
         for noise_std in noise_levels:
             rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
             for _ in range(trials):
@@ -193,6 +201,39 @@ def print_by_rcs(y, pred, true_db, edges_db):
                 f"  {lo:4.0f} to {hi:3.0f} {sel.sum():6d}"
                 + "".join(f"{v:8d}" for v in counts)
             )
+
+
+def print_empty(args, cfg, breath, rcs_db, model, n_features, e_fit, y_fit, n_fit):
+    """False alarms on args.empty empty windows per noise level, drawn on
+    from the counted seed, so the first --trials are the matrices' own."""
+    x, energy, gate, _, noise, _ = dataset(
+        cfg, args.noise, args.empty, args.seed_offset, breath, rcs_db, ["empty"]
+    )
+    x = x[:, :n_features]
+    if args.no_gate:
+        named = model.predict(x)
+    else:
+        named = np.where(gate, model.predict(x) + 1, 0)
+    print(
+        f"\n{args.empty} empty windows per noise level, seed offset {args.seed_offset}"
+    )
+    print("  noise   alarms    rate   95 % interval   person  pet  fan   energy")
+    for noise_std in args.noise:
+        sel = noise == noise_std
+        k = int(np.count_nonzero(named[sel]))
+        low, high = rate_interval(k, args.empty)
+        counts = np.bincount(named[sel], minlength=4)
+        thr = energy_threshold_at(e_fit, y_fit, n_fit, noise_std)
+        base = int(np.count_nonzero(energy[sel] > thr))
+        print(
+            f"  {noise_std:5g} {k:8d} {k / args.empty:7.2%}  {low:6.2%} to {high:5.2%}"
+            f" {counts[1]:8d} {counts[2]:4d} {counts[3]:4d} {base:8d}"
+        )
+
+
+def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
+    """The baseline's threshold: largest empty-room energy on the fit seeds."""
+    return e_fit[(y_fit == 0) & (n_fit == noise_std)].max()
 
 
 def fig_name(args, stem):
@@ -294,6 +335,13 @@ def main():
         help="break the person and pet rows down by true RCS (5 dB bins)",
     )
     ap.add_argument(
+        "--empty",
+        type=int,
+        default=0,
+        metavar="N",
+        help="also count false alarms on N empty windows per noise level",
+    )
+    ap.add_argument(
         "--plot",
         action="store_true",
         help="write the classifier confusion matrices to figures/",
@@ -335,7 +383,7 @@ def main():
     edges_db = np.arange(-20, 1, 5)
     for noise_std in args.noise:
         sel = n_new == noise_std
-        thr = e_fit[(y_fit == 0) & (n_fit == noise_std)].max()
+        thr = energy_threshold_at(e_fit, y_fit, n_fit, noise_std)
         base = (e_new[sel] > thr).astype(int)
         print(f"\nnoise {noise_std}, seed offset {args.seed_offset}, rows true")
         print("classifier")
@@ -348,6 +396,9 @@ def main():
             print("classifier by true RCS")
             print_by_rcs(y_new[sel], pred[sel], d_new[sel], edges_db)
             by_rcs.append((noise_std, y_new[sel], pred[sel], d_new[sel]))
+
+    if args.empty:
+        print_empty(args, cfg, breath, rcs_db, model, n_features, e_fit, y_fit, n_fit)
 
     if args.plot:
         name = fig_name(args, "confusion")

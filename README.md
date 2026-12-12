@@ -125,6 +125,7 @@ python experiments/classifier.py --overlap
 python experiments/classifier.py --overlap --rcs
 python experiments/classifier.py --overlap --rcs --rcs-overlap --plot
 python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs --plot
+python experiments/classifier.py --empty 3000  # about 6 min
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 
