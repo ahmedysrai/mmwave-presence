@@ -109,6 +109,7 @@ people and pets named correctly in each 5 dB band of drawn RCS:
 pip install -e .[dev]
 pytest
 python experiments/energy_threshold.py    # about 40 s
+python experiments/energy_threshold.py --person-rcs-db -6.6
 python experiments/doppler_spread.py      # about 10 s
 python experiments/low_band.py            # about 70 s
 python experiments/low_band.py --empty 1000 --quantile 0.99   # about 2 min
@@ -126,6 +127,7 @@ python experiments/classifier.py --overlap --rcs
 python experiments/classifier.py --overlap --rcs --rcs-overlap --plot
 python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs --plot
 python experiments/classifier.py --empty 3000  # about 6 min
+python experiments/classifier.py --person-rcs-db -6.6
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

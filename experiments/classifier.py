@@ -25,6 +25,8 @@ person's and pet's RCS per window from energy_threshold.RCS_OVERLAP
 instead, where the two meet, for both the fit and the counted windows.
 --by-rcs adds, per noise level, the counted person and pet windows split
 into 5 dB bins of the RCS the scene drew, and where each went.
+--person-rcs-db sets the one person RCS of the default scene in dBsm
+(energy_threshold.py has the same flag and the measured value).
 
 In an empty room the last three are read off whatever noise bin is
 strongest; they are numbers like any other, and the classifier learns
@@ -117,9 +119,18 @@ RCS_FLOOR_DB = -40.0
 FIG_DIR = Path(__file__).resolve().parent.parent / "figures"
 
 
-def window_features(cfg, kind, noise_std, rng, breath, rcs_db):
+def window_features(cfg, kind, noise_std, rng, breath, rcs_db, person_db=None):
     t = np.arange(N_FRAMES) * cfg.frame_period_s
-    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath=breath, rcs_db=rcs_db)
+    r, a = scene_targets(
+        cfg,
+        kind,
+        t,
+        rng,
+        FAN_RCS_M2,
+        breath=breath,
+        rcs_db=rcs_db,
+        person_rcs_db=person_db,
+    )
     ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
     amps = np.vstack(
         [np.full((1, N_FRAMES), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
@@ -154,7 +165,16 @@ def window_features(cfg, kind, noise_std, rng, breath, rcs_db):
     return energy, fired, features, true_db
 
 
-def dataset(cfg, noise_levels, trials, seed_offset, breath, rcs_db=None, kinds=SCENES):
+def dataset(
+    cfg,
+    noise_levels,
+    trials,
+    seed_offset,
+    breath,
+    rcs_db=None,
+    kinds=SCENES,
+    person_db=None,
+):
     """Features (n, 6), motion energy, CFAR flag, scene label, noise and
     true RCS in dBsm (nan for empty and fan) of every window."""
     x, energy, gate, y, noise, true_db = [], [], [], [], [], []
@@ -163,7 +183,9 @@ def dataset(cfg, noise_levels, trials, seed_offset, breath, rcs_db=None, kinds=S
         for noise_std in noise_levels:
             rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
             for _ in range(trials):
-                e, g, f, d = window_features(cfg, kind, noise_std, rng, breath, rcs_db)
+                e, g, f, d = window_features(
+                    cfg, kind, noise_std, rng, breath, rcs_db, person_db
+                )
                 x.append(f)
                 energy.append(e)
                 gate.append(g)
@@ -237,14 +259,18 @@ def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
 
 
 def fig_name(args, stem):
-    """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate].png"""
+    """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate]
+    [_person-rcs-db<dB>].png"""
     flags = [
         ("overlap", args.overlap),
         ("rcs", args.rcs),
         ("rcs-overlap", args.rcs_overlap),
         ("no-gate", args.no_gate),
     ]
-    return FIG_DIR / ("_".join([stem] + [f for f, on in flags if on]) + ".png")
+    parts = [stem] + [f for f, on in flags if on]
+    if args.person_rcs_db is not None:
+        parts.append(f"person-rcs-db{args.person_rcs_db:g}")
+    return FIG_DIR / ("_".join(parts) + ".png")
 
 
 def plot_matrices(matrices, noise_levels, title, path):
@@ -342,20 +368,33 @@ def main():
         help="also count false alarms on N empty windows per noise level",
     )
     ap.add_argument(
+        "--person-rcs-db",
+        type=float,
+        help="one person RCS in dBsm instead of CHEST_RCS_M2",
+    )
+    ap.add_argument(
         "--plot",
         action="store_true",
         help="write the classifier confusion matrices to figures/",
     )
     args = ap.parse_args()
+    if args.rcs_overlap and args.person_rcs_db is not None:
+        ap.error("--rcs-overlap draws the person RCS; drop --person-rcs-db")
     cfg = ChirpConfig()
     breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
     rcs_db = RCS_OVERLAP if args.rcs_overlap else None
 
     x_fit, e_fit, g_fit, y_fit, n_fit, _ = dataset(
-        cfg, args.noise, args.trials, 0, breath, rcs_db
+        cfg, args.noise, args.trials, 0, breath, rcs_db, person_db=args.person_rcs_db
     )
     x_new, e_new, g_new, y_new, n_new, d_new = dataset(
-        cfg, args.noise, args.trials, args.seed_offset, breath, rcs_db
+        cfg,
+        args.noise,
+        args.trials,
+        args.seed_offset,
+        breath,
+        rcs_db,
+        person_db=args.person_rcs_db,
     )
     n_features = len(FEATURES) if args.rcs else len(FEATURES) - 1
     x_fit, x_new = x_fit[:, :n_features], x_new[:, :n_features]

@@ -929,3 +929,46 @@ threshold looks like it should give. The threshold is the largest of
 beats the maximum of 100 is 1/101 only on average over fit sets; this
 fit set's maximum landed low. A quantile of a few thousand windows would
 be steadier, as low_band.py found for the score on 2026-11-26.
+
+## 2026-12-13
+
+Person RCS at the measured average instead of 0.5 m^2. The 2026-12-09
+paper puts the all-pose mean at -6.6 dBsm at 76-81 GHz and -4.3 at
+23-28 GHz; I took -6.6, the nearer band to 60 GHz and the one that
+errs against the person. --person-rcs-db only changes the amplitude, so
+every seed draws the same ranges, rates and noise as before (checked:
+--person-rcs-db -3.0103 gives output identical to the default for both
+scripts).
+
+energy_threshold.py, people over the threshold out of 100:
+
+    noise   -3 dBsm (default)   -6.6 dBsm
+      0.1         100              100
+      1.0          51               34
+      3.0          14                5
+     10.0           3                3
+
+classifier.py, default scene, seed offset 777, person row
+(empty / person / pet / fan) and the energy baseline's people present:
+
+    noise   -3 dBsm          -6.6 dBsm        energy
+      0.1   0 / 98 / 0 / 2   0 / 98 / 0 / 2   100 -> 100
+      0.3   0 / 96 / 2 / 2   8 / 81 / 6 / 5   100 -> 94
+      1.0   44 / 45 / 2 / 9  62 / 31 / 3 / 4   61 -> 42
+
+classifier.py --overlap --rcs, person row:
+
+    noise   -3 dBsm          -6.6 dBsm
+      0.1   0 / 99 / 0 / 1   0 / 94 / 0 / 6
+      0.3   0 / 97 / 0 / 3   10 / 78 / 0 / 12
+      1.0   42 / 50 / 0 / 8  60 / 25 / 0 / 15
+
+At noise 0.1 the 3.6 dB is inside the margin and the person rows hold.
+At 0.3 they lose 15 to 19 people, about half to the CFAR gate and the
+rest to fan (and to pet on the default scene, 2 -> 6; pets named
+person go 4 -> 8 at 0.1). With --rcs the person and pet RCS are still
+6.6 dB apart, so person against pet does not move; the people lost go
+to empty and fan. So the default-scene numbers at 0.3 and 1.0 are the
+ones the 0.5 m^2 flatters. The --rcs-overlap tables are not affected:
+their person range, -10 to 0 dBsm, already holds -6.6. Default kept at
+0.5 m^2 so the older tables still hold.

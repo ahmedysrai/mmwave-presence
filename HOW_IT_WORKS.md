@@ -141,7 +141,8 @@ Which numbers have a source:
   76-81 GHz. The scene's -10 to 0 dBsm holds the averages. The default
   0.5 m^2 (-3 dBsm) is about 3 dB above them, so every table on the
   default scene is about 3 dB kinder to the person than a measured
-  average would be. Those were standing adults seen whole; a seated or
+  average would be; `--person-rcs-db -6.6` runs it at the 76-81 GHz
+  mean (results below). Those were standing adults seen whole; a seated or
   lying person behind a wall, and the share of the return that moves
   with breathing, were not measured.
 - Pet RCS (0.05 m^2 default, -20 to -5 dBsm overlapping), pet and person
@@ -230,6 +231,17 @@ passes 76 of the same 3000 (2.5 %): a maximum of 100 draws is a noisy
 place to set a threshold.
 `python experiments/classifier.py --empty 3000` (about 6 min).
 
+With the person at the measured -6.6 dBsm instead of -3, noise 0.1 is
+unchanged (98 people right on the default scene, 94 against 99 with
+`--overlap --rcs`), but at noise 0.3 the person row drops from 96 to 81
+and from 97 to 78: about half the people lost fail the CFAR gate and
+the rest are named fan. The energy threshold sees 34 people at noise
+1.0 instead of 51. `python experiments/energy_threshold.py
+--person-rcs-db -6.6` and `python experiments/classifier.py
+--person-rcs-db -6.6` (with `--overlap --rcs` for the second table).
+The `--rcs-overlap` tables already draw the person from -10 to 0 dBsm
+and need no change.
+
 ## Known limits
 
 Weak pets are the largest loss. At noise 0.3 CFAR misses 59 of 100 pets
@@ -245,7 +257,8 @@ that band is in a real home is the scene's assumption: the person range
 has a measured source, the pet range has none.
 
 Some numbers lean the scene's way. The default person is about 3 dB
-stronger than the measured average (see above), the fan results follow
+stronger than the measured average, which at noise 0.3 is worth 15 to
+19 people in 100 (see results), the fan results follow
 from an assumed blade RCS, and breathing is a clean sine with no body
 movement. The radar has one receive channel and no angle, so two
 targets at the same range would merge into one bin, and every window
@@ -266,9 +279,6 @@ The datasheet's maximum ramp rate has not been checked against the
 
 ## Next steps
 
-- Run the person rows with the person RCS lowered to the measured
-  average (about -6.5 dBsm) as an option, keeping the default so the
-  older tables still hold, and see what the person rows lose.
 - Find a measured RCS for cats and dogs, or say plainly that the pet
   range stays a guess.
 - Look at why some pets read as fan at noise 0.1 (7 of 100 on the
