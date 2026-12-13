@@ -46,6 +46,14 @@ from -16 to +1 dBsm. 60 GHz sits between the two bands, so -10 to 0 dBsm
 holds the averages but leaves out the deepest aspect nulls, and
 CHEST_RCS_M2 (-3 dBsm) is about 3 dB above the averages. The pet range
 is still an assumption.
+
+--person-rcs-db sets the one person RCS in dBsm instead of
+CHEST_RCS_M2. PERSON_RCS_MEASURED_DB is the 76-81 GHz all-pose mean from
+the paper, -6.6 dBsm: the nearer of the two measured bands to 60 GHz,
+and the lower one, so it errs against the person. It changes amplitudes
+only; every seed draws the same ranges, rates and noise as before.
+
+    python experiments/energy_threshold.py --person-rcs-db -6.6
 """
 
 import argparse
@@ -67,6 +75,8 @@ WALL_M = 0.3
 WALL_RCS_M2 = 10.0
 WALL_LOSS_DB = 3.0
 CHEST_RCS_M2 = 0.5
+# all-pose mean, 76-81 GHz (Schubert et al. IRS 2013, NOTES 2026-12-09)
+PERSON_RCS_MEASURED_DB = -6.6
 PET_RCS_M2 = 0.05
 FAN_RCS_M2 = 0.02
 # breathing rate (Hz) and peak-to-peak chest depth (m) ranges per scene
@@ -93,6 +103,7 @@ def scene_targets(
     isotropic_fan=False,
     breath=BREATH_SPLIT,
     rcs_db=None,
+    person_rcs_db=None,
 ):
     """Ranges and amplitudes, (n_targets, n_frames), of the moving targets.
 
@@ -100,8 +111,11 @@ def scene_targets(
     Range, rate and depth are drawn in that order whichever is used, so a
     seed gives the same range under either. rcs_db, if given, maps them to
     a (lo, hi) dBsm range drawn per window after those; None keeps
-    CHEST_RCS_M2 and PET_RCS_M2.
+    CHEST_RCS_M2 and PET_RCS_M2. person_rcs_db replaces CHEST_RCS_M2 with
+    a fixed dBsm value and cannot be used with rcs_db.
     """
+    if rcs_db is not None and person_rcs_db is not None:
+        raise ValueError("rcs_db draws the person RCS; drop person_rcs_db")
     if kind == "empty":
         return np.empty((0, len(t))), np.empty((0, len(t)))
     if kind in ("person", "pet"):
@@ -112,6 +126,8 @@ def scene_targets(
         )
         if rcs_db is None:
             rcs_m2 = CHEST_RCS_M2 if kind == "person" else PET_RCS_M2
+            if kind == "person" and person_rcs_db is not None:
+                rcs_m2 = 10 ** (person_rcs_db / 10)
         else:
             rcs_m2 = 10 ** (rng.uniform(*rcs_db[kind]) / 10)
         return r[None, :], two_way_amplitude(r[None, :], rcs_m2, WALL_LOSS_DB)
@@ -129,9 +145,20 @@ def scene_targets(
     raise ValueError(f"unknown scene {kind!r}")
 
 
-def trial(cfg, kind, noise_std, rng, fan_rcs_m2, isotropic_fan, n_frames=400):
+def trial(
+    cfg,
+    kind,
+    noise_std,
+    rng,
+    fan_rcs_m2,
+    isotropic_fan,
+    person_rcs_db=None,
+    n_frames=400,
+):
     t = np.arange(n_frames) * cfg.frame_period_s
-    r, a = scene_targets(cfg, kind, t, rng, fan_rcs_m2, isotropic_fan)
+    r, a = scene_targets(
+        cfg, kind, t, rng, fan_rcs_m2, isotropic_fan, person_rcs_db=person_rcs_db
+    )
     ranges = np.vstack([np.full((1, n_frames), WALL_M), r])
     amps = np.vstack(
         [np.full((1, n_frames), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
@@ -140,10 +167,12 @@ def trial(cfg, kind, noise_std, rng, fan_rcs_m2, isotropic_fan, n_frames=400):
     return motion_energy(range_fft(x), cfg)
 
 
-def energies(cfg, kind, noise_std, seed, n, fan_rcs_m2=FAN_RCS_M2, iso=False):
+def energies(
+    cfg, kind, noise_std, seed, n, fan_rcs_m2=FAN_RCS_M2, iso=False, person_db=None
+):
     rng = np.random.default_rng(seed)
     return np.array(
-        [trial(cfg, kind, noise_std, rng, fan_rcs_m2, iso) for _ in range(n)]
+        [trial(cfg, kind, noise_std, rng, fan_rcs_m2, iso, person_db) for _ in range(n)]
     )
 
 
@@ -155,6 +184,11 @@ def main():
         "--fan-rcs", type=float, default=FAN_RCS_M2, help="m^2 per blade scatterer"
     )
     ap.add_argument("--isotropic-fan", action="store_true")
+    ap.add_argument(
+        "--person-rcs-db",
+        type=float,
+        help=f"person RCS in dBsm (default {10 * np.log10(CHEST_RCS_M2):.1f})",
+    )
     args = ap.parse_args()
     cfg = ChirpConfig()
     print("noise_std  threshold  " + "  ".join(f"{k:>7}" for k in TEST_SEED))
@@ -170,6 +204,7 @@ def main():
                     args.trials,
                     args.fan_rcs,
                     args.isotropic_fan,
+                    args.person_rcs_db,
                 )
                 > thr
             ).sum()
