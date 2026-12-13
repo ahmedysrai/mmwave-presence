@@ -234,8 +234,8 @@ place to set a threshold.
 With the person at the measured -6.6 dBsm instead of -3, noise 0.1 is
 unchanged (98 people right on the default scene, 94 against 99 with
 `--overlap --rcs`), but at noise 0.3 the person row drops from 96 to 81
-and from 97 to 78: about half the people lost fail the CFAR gate and
-the rest are named fan. The energy threshold sees 34 people at noise
+and from 97 to 78: about half the people lost fail the CFAR gate, and
+the rest are named fan or, on the default scene, pet (2 to 6). The energy threshold sees 34 people at noise
 1.0 instead of 51. `python experiments/energy_threshold.py
 --person-rcs-db -6.6` and `python experiments/classifier.py
 --person-rcs-db -6.6` (with `--overlap --rcs` for the second table).
