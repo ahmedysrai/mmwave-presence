@@ -972,3 +972,62 @@ to empty and fan. So the default-scene numbers at 0.3 and 1.0 are the
 ones the 0.5 m^2 flatters. The --rcs-overlap tables are not affected:
 their person range, -10 to 0 dBsm, already holds -6.6. Default kept at
 0.5 m^2 so the older tables still hold.
+
+## 2026-12-14
+
+Why some pets read as fan at noise 0.1 (default scene, offset 777: 86
+right, 7 fan, 4 person, 3 empty). I printed the 100 pet windows with
+the range and breath the scene drew and the five features. All 11
+misread pets that pass CFAR are far, 3.9 to 5.0 m, and in 10 of them
+the rate feature sits on 6.0 bpm, the bottom of the 0.1-0.7 Hz search
+band, with depth read at 3.5 to 7.6 mm for breaths drawn at 1.1 to
+2.9 mm. Counting jumps over 2.5 rad between frames in the low-passed
+unwrapped phase of the chosen bin: 3 to 10 per window in those, 0 in
+almost every near pet. So the phase slips by 2 pi a few times, each
+slip leaves a step, a staircase has a 1/f spectrum, and the peak goes
+to the band edge. The auto low-pass makes it worse here: the noisy
+spread estimate puts the cut at the 4 Hz cap in most of them, where a
+pet breath needs about 1.5.
+
+Fix tried: take the spectrum of np.diff of the phase instead
+(breathing_rate_hz phase_steps=True). A slip becomes one spike, which
+spreads flat, and the line stands above it. On a clean line the peak
+does not move (0.21 to 0.55 Hz checked); with four slips put in by hand
+it moved by up to 0.027 Hz, about half the 0.05 Hz resolution.
+
+breathing_rate.py, CFAR windows, share within 1 bpm with the auto cut
+(phase / phase steps):
+
+    default seeds            offset 777, 200 windows
+    person 0.3  0.98 / 1.00  person 0.3  0.96 / 1.00
+    person 1.0  0.82 / 0.98  person 1.0  0.85 / 0.93
+    pet    0.1  0.85 / 0.98
+    pet    0.3  0.79 / 0.94  pet    0.3  0.74 / 0.93
+    pet    1.0  0.33 / 0.67  pet    1.0  0.14 / 0.57 (9 and 14 windows)
+
+classifier.py --phase-steps, counted windows (offset 777):
+
+    default scene, pet row (empty / person / pet / fan)
+      noise 0.1   3 / 4 / 86 / 7  ->  3 / 0 / 92 / 5
+      noise 0.3   59 / 2 / 35 / 4 ->  59 / 0 / 38 / 3
+    default scene, person row at 0.3: 96 -> 99 right
+
+    --overlap --rcs --rcs-overlap (people right / pets right / fans right)
+      noise 0.1   79 / 82 / 98  ->  75 / 84 / 98
+      noise 0.3   65 / 35 / 94  ->  61 / 39 / 91
+
+So the rate gets better everywhere, the default scene gains, but on the
+hard scene people lose 4 to fan (person read as fan 5 -> 16 at 0.1).
+The reason is the fan: with the plain phase 62 of 100 flagged fans at
+noise 0.1 (overlap scene) have their rate on the 6 bpm floor, because a
+fan's phase in the strongest bin slips all the time. The linear model
+was using "rate at the floor" as a sign of fan. With phase steps only 6
+of 100 fans sit there and their rates spread over the band, so that
+sign is gone. The rate feature was carrying two things: the rate, and
+whether the phase is clean.
+
+Next: give the classifier the second one on its own (a slip count, or
+the share of frames with a jump near 2 pi) and read the rate from the
+phase steps. Depth still reads high through slips and could use the
+same count. Default stays the plain phase until that is in, so the
+older tables hold.

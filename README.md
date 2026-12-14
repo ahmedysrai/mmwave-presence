@@ -118,6 +118,7 @@ python experiments/cfar_range.py          # about 45 s
 python experiments/breathing_rate.py      # about 15 s
 python experiments/breathing_rate.py --lowpass 2
 python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
+python experiments/breathing_rate.py --phase-steps
 python experiments/person_vs_pet.py      # about 25 s
 python experiments/person_vs_pet.py --overlap
 python experiments/classifier.py --plot  # about 2 min, writes figures/
@@ -128,6 +129,7 @@ python experiments/classifier.py --overlap --rcs --rcs-overlap --plot
 python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs --plot
 python experiments/classifier.py --empty 3000  # about 6 min
 python experiments/classifier.py --person-rcs-db -6.6
+python experiments/classifier.py --phase-steps
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

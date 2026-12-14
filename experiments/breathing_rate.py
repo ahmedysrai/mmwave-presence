@@ -12,11 +12,15 @@ with the slow-time series low-passed at --lowpass Hz before the phase is
 read, and the two after that with the cut set per window from the chest
 bin's Doppler spread (lowpass_hz="auto"). --seed-offset runs other
 windows than the default ones, which the auto cut was tuned on.
+--phase-steps reads every rate from the spectrum of the frame to frame
+phase step (breathing_rate_hz phase_steps=True), which a 2 pi slip in
+the unwrapped phase does not drag to the bottom of the band.
 
     python experiments/breathing_rate.py
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 300
     python experiments/breathing_rate.py --lowpass 3
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
+    python experiments/breathing_rate.py --phase-steps
 """
 
 import argparse
@@ -41,7 +45,7 @@ R_MIN_M = 0.5
 N_FRAMES = 400
 
 
-def trial(cfg, kind, noise_std, rng, lowpass_hz, window_pfa=0.01):
+def trial(cfg, kind, noise_std, rng, lowpass_hz, steps=False, window_pfa=0.01):
     """(true range m, true rate Hz, estimate Hz, chosen bin m, CFAR fired,
     estimate Hz after the low-pass, estimate Hz with the auto cut)."""
     # scene_targets draws range then rate first for a person or pet
@@ -61,9 +65,10 @@ def trial(cfg, kind, noise_std, rng, lowpass_hz, window_pfa=0.01):
     p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
     k = np.argmax(p)
     first = np.flatnonzero(far)[0]
-    est_hz = breathing_rate_hz(X, first + k, cfg.frame_period_s)
-    lp_hz = breathing_rate_hz(X, first + k, cfg.frame_period_s, lowpass_hz=lowpass_hz)
-    auto_hz = breathing_rate_hz(X, first + k, cfg.frame_period_s, lowpass_hz="auto")
+    b, dt = first + k, cfg.frame_period_s
+    est_hz = breathing_rate_hz(X, b, dt, phase_steps=steps)
+    lp_hz = breathing_rate_hz(X, b, dt, lowpass_hz=lowpass_hz, phase_steps=steps)
+    auto_hz = breathing_rate_hz(X, b, dt, lowpass_hz="auto", phase_steps=steps)
     fired = motion_cfar(p, N_FRAMES, window_pfa).any()
     return r0_m, rate_hz, est_hz, range_axis_m(cfg)[first + k], fired, lp_hz, auto_hz
 
@@ -90,6 +95,9 @@ def main():
     ap.add_argument("--noise", type=float, nargs="+", default=[0.1, 0.3, 1.0, 3.0])
     ap.add_argument("--lowpass", type=float, default=4.0, help="Hz")
     ap.add_argument("--seed-offset", type=int, default=0)
+    ap.add_argument(
+        "--phase-steps", action="store_true", help="rate from the phase steps"
+    )
     args = ap.parse_args()
     cfg = ChirpConfig()
     bin_m = range_resolution_m(cfg.bandwidth_hz)
@@ -102,7 +110,7 @@ def main():
             rng = np.random.default_rng(TEST_SEED[kind] + args.seed_offset)
             rows = np.array(
                 [
-                    trial(cfg, kind, noise_std, rng, args.lowpass)
+                    trial(cfg, kind, noise_std, rng, args.lowpass, args.phase_steps)
                     for _ in range(args.trials)
                 ]
             )

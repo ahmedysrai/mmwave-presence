@@ -27,6 +27,9 @@ instead, where the two meet, for both the fit and the counted windows.
 into 5 dB bins of the RCS the scene drew, and where each went.
 --person-rcs-db sets the one person RCS of the default scene in dBsm
 (energy_threshold.py has the same flag and the measured value).
+--phase-steps reads the rate from the spectrum of the frame to frame
+phase step (breathing_rate_hz phase_steps=True), for the fit and the
+counted windows alike.
 
 In an empty room the last three are read off whatever noise bin is
 strongest; they are numbers like any other, and the classifier learns
@@ -65,6 +68,7 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --overlap --rcs --rcs-overlap
     python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
     python experiments/classifier.py --empty 3000  # about 6 min
+    python experiments/classifier.py --phase-steps
 
 --empty N draws N empty windows per noise level from the counted seed
 and prints how many raise an alarm, with a 95 % Clopper-Pearson
@@ -119,7 +123,9 @@ RCS_FLOOR_DB = -40.0
 FIG_DIR = Path(__file__).resolve().parent.parent / "figures"
 
 
-def window_features(cfg, kind, noise_std, rng, breath, rcs_db, person_db=None):
+def window_features(
+    cfg, kind, noise_std, rng, breath, rcs_db, person_db=None, steps=False
+):
     t = np.arange(N_FRAMES) * cfg.frame_period_s
     r, a = scene_targets(
         cfg,
@@ -158,7 +164,10 @@ def window_features(cfg, kind, noise_std, rng, breath, rcs_db, person_db=None):
         # the full band below the 6 Hz floor
         min(doppler_spread_hz(X, b, cfg.frame_period_s), SPREAD_FLOOR_HZ),
         breath_depth_m(X, b, cfg) * 1e3,
-        breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto") * 60,
+        breathing_rate_hz(
+            X, b, cfg.frame_period_s, lowpass_hz="auto", phase_steps=steps
+        )
+        * 60,
         # the wall loss is the scene's; only a constant offset if it is wrong
         10 * np.log10(max(rcs_m2, 10 ** (RCS_FLOOR_DB / 10))),
     ]
@@ -174,6 +183,7 @@ def dataset(
     rcs_db=None,
     kinds=SCENES,
     person_db=None,
+    steps=False,
 ):
     """Features (n, 6), motion energy, CFAR flag, scene label, noise and
     true RCS in dBsm (nan for empty and fan) of every window."""
@@ -184,7 +194,7 @@ def dataset(
             rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
             for _ in range(trials):
                 e, g, f, d = window_features(
-                    cfg, kind, noise_std, rng, breath, rcs_db, person_db
+                    cfg, kind, noise_std, rng, breath, rcs_db, person_db, steps
                 )
                 x.append(f)
                 energy.append(e)
@@ -229,7 +239,14 @@ def print_empty(args, cfg, breath, rcs_db, model, n_features, e_fit, y_fit, n_fi
     """False alarms on args.empty empty windows per noise level, drawn on
     from the counted seed, so the first --trials are the matrices' own."""
     x, energy, gate, _, noise, _ = dataset(
-        cfg, args.noise, args.empty, args.seed_offset, breath, rcs_db, ["empty"]
+        cfg,
+        args.noise,
+        args.empty,
+        args.seed_offset,
+        breath,
+        rcs_db,
+        ["empty"],
+        steps=args.phase_steps,
     )
     x = x[:, :n_features]
     if args.no_gate:
@@ -259,13 +276,14 @@ def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
 
 
 def fig_name(args, stem):
-    """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate]
+    """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate][_phase-steps]
     [_person-rcs-db<dB>].png"""
     flags = [
         ("overlap", args.overlap),
         ("rcs", args.rcs),
         ("rcs-overlap", args.rcs_overlap),
         ("no-gate", args.no_gate),
+        ("phase-steps", args.phase_steps),
     ]
     parts = [stem] + [f for f, on in flags if on]
     if args.person_rcs_db is not None:
@@ -373,6 +391,11 @@ def main():
         help="one person RCS in dBsm instead of CHEST_RCS_M2",
     )
     ap.add_argument(
+        "--phase-steps",
+        action="store_true",
+        help="read the breathing rate from the phase steps",
+    )
+    ap.add_argument(
         "--plot",
         action="store_true",
         help="write the classifier confusion matrices to figures/",
@@ -385,7 +408,14 @@ def main():
     rcs_db = RCS_OVERLAP if args.rcs_overlap else None
 
     x_fit, e_fit, g_fit, y_fit, n_fit, _ = dataset(
-        cfg, args.noise, args.trials, 0, breath, rcs_db, person_db=args.person_rcs_db
+        cfg,
+        args.noise,
+        args.trials,
+        0,
+        breath,
+        rcs_db,
+        person_db=args.person_rcs_db,
+        steps=args.phase_steps,
     )
     x_new, e_new, g_new, y_new, n_new, d_new = dataset(
         cfg,
@@ -395,6 +425,7 @@ def main():
         breath,
         rcs_db,
         person_db=args.person_rcs_db,
+        steps=args.phase_steps,
     )
     n_features = len(FEATURES) if args.rcs else len(FEATURES) - 1
     x_fit, x_new = x_fit[:, :n_features], x_new[:, :n_features]

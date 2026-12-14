@@ -281,5 +281,9 @@ The datasheet's maximum ramp rate has not been checked against the
 
 - Find a measured RCS for cats and dogs, or say plainly that the pet
   range stays a guess.
-- Look at why some pets read as fan at noise 0.1 (7 of 100 on the
-  default scene).
+- Give the classifier a count of 2 pi slips in the chest phase as its
+  own feature, and read the rate from the phase steps
+  (`--phase-steps`). Far pets read as fan because slips pin their rate
+  to 6 bpm, the way a fan's rate is pinned; the phase steps fix the
+  rate but take away the only sign of a slipping phase the model had
+  (NOTES.md, 2026-12-14).
