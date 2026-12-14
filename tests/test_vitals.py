@@ -57,6 +57,37 @@ def test_slow_drift_does_not_take_the_peak():
     assert est == pytest.approx(0.12, abs=0.005)
 
 
+@pytest.mark.parametrize("rate_hz", [0.21, 0.33, 0.55])
+def test_rate_from_phase_steps_of_clean_breathing(rate_hz):
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    r = breathing_range_m(t, 2.5, rate_hz, 0.002) + 0.02 * t / t[-1]
+    X = chest_profiles(cfg, r)
+    est = breathing_rate_hz(
+        X, chest_bin(cfg, 2.5), cfg.frame_period_s, phase_steps=True
+    )
+    assert est == pytest.approx(rate_hz, abs=0.005)
+
+
+def test_phase_steps_ride_over_2pi_slips():
+    # A 2 mm breath at 0.45 Hz swings the phase by 5.2 rad; four slips of
+    # one turn each (spread over three frames, as noise near a dip in the
+    # bin's amplitude makes them) leave a staircase of 25 rad under it.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    lam_m = C_MPS / (cfg.fc_hz + cfg.bandwidth_hz / 2)
+    phi = 4 * np.pi * 0.001 * np.sin(2 * np.pi * 0.45 * t) / lam_m
+    for k0, sign in [(60, 1), (150, 1), (230, -1), (310, 1)]:
+        phi[k0:] += sign * 2 * np.pi * np.minimum(np.arange(400 - k0) + 1, 3) / 3
+    X = np.exp(1j * phi)[:, None]
+    plain = breathing_rate_hz(X, 0, cfg.frame_period_s)
+    steps = breathing_rate_hz(X, 0, cfg.frame_period_s, phase_steps=True)
+    assert plain < 0.2
+    # the spikes add a flat floor that can pull the line by up to half the
+    # 0.05 Hz resolution
+    assert steps == pytest.approx(0.45, abs=0.025)
+
+
 def test_lowpass_keeps_the_deepest_breath():
     # 10 mm at 0.33 Hz, the top of the person range, spreads to about
     # 4.3 Hz (NOTES 11-22). A 4 Hz cut keeps the swing; 2 Hz halves it.

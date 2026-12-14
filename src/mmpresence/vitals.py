@@ -91,6 +91,7 @@ def breathing_rate_hz(
     band_hz=(0.1, 0.7),
     n_fft=8192,
     lowpass_hz=None,
+    phase_steps=False,
 ):
     """Peak of the phase spectrum of one range bin inside band_hz.
 
@@ -101,13 +102,29 @@ def breathing_rate_hz(
     breaths per minute, which takes in a resting adult and a cat.
     lowpass_hz is passed on to chest_phase_rad; "auto" takes it from
     auto_lowpass_hz.
+
+    With phase_steps, the spectrum is taken of the frame to frame phase
+    step (np.diff, mean removed) instead of the phase. When noise slips
+    the unwrapped phase by 2 pi a few times in the window, the phase gains
+    a staircase whose spectrum falls as 1/f and takes the peak at the
+    bottom of band_hz; in the steps each slip is one spike, which spreads
+    flat over frequency, and the breathing line stands above it (NOTES
+    12-14). The spikes still add to the spectrum at the line and can pull
+    the peak by up to about half the 1 / window resolution. The step
+    spectrum is the phase spectrum times 2 sin(pi f frame_period_s),
+    about proportional to f in band; on a clean 20 s line that does not
+    move the peak.
     """
     if lowpass_hz == "auto":
         lowpass_hz = auto_lowpass_hz(profiles, bin_idx, frame_period_s)
     phi = chest_phase_rad(profiles, bin_idx, frame_period_s, lowpass_hz)
+    if phase_steps:
+        phi = np.diff(phi)
+        phi = phi - phi.mean()
+    else:
+        k = np.arange(len(phi))
+        phi = phi - np.polyval(np.polyfit(k, phi, 1), k)
     n = len(phi)
-    k = np.arange(n)
-    phi = phi - np.polyval(np.polyfit(k, phi, 1), k)
     spec = np.abs(np.fft.rfft(phi * np.hanning(n), n_fft))
     f_hz = np.fft.rfftfreq(n_fft, frame_period_s)
     inside = (f_hz >= band_hz[0]) & (f_hz <= band_hz[1])
