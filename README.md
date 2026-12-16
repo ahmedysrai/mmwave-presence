@@ -130,6 +130,8 @@ python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs --plot
 python experiments/classifier.py --empty 3000  # about 6 min
 python experiments/classifier.py --person-rcs-db -6.6
 python experiments/classifier.py --phase-steps
+python experiments/classifier.py --phase-steps --slips
+python experiments/classifier.py --overlap --rcs --rcs-overlap --phase-steps --slips
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 

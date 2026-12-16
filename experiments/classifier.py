@@ -29,7 +29,10 @@ into 5 dB bins of the RCS the scene drew, and where each went.
 (energy_threshold.py has the same flag and the measured value).
 --phase-steps reads the rate from the spectrum of the frame to frame
 phase step (breathing_rate_hz phase_steps=True), for the fit and the
-counted windows alike.
+counted windows alike. --slips adds the phase slip count of the
+strongest bin (vitals.phase_slips, as log(1 + n)), the other thing the
+plain rate was carrying: with slips the plain rate sits on the band
+floor, which the model had learnt as a sign of fan (NOTES 12-14).
 
 In an empty room the last three are read off whatever noise bin is
 strongest; they are numbers like any other, and the classifier learns
@@ -69,6 +72,8 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
     python experiments/classifier.py --empty 3000  # about 6 min
     python experiments/classifier.py --phase-steps
+    python experiments/classifier.py --phase-steps --slips
+    python experiments/classifier.py --overlap --rcs --rcs-overlap --phase-steps --slips
 
 --empty N draws N empty windows per noise level from the counted seed
 and prints how many raise an alarm, with a 95 % Clopper-Pearson
@@ -111,10 +116,15 @@ from mmpresence.rangeproc import (
     remove_static,
 )
 from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
-from mmpresence.vitals import breath_depth_m, breathing_rate_hz, doppler_spread_hz
+from mmpresence.vitals import (
+    breath_depth_m,
+    breathing_rate_hz,
+    doppler_spread_hz,
+    phase_slips,
+)
 
 SCENES = ["empty", "person", "pet", "fan"]
-FEATURES = ["peak dB", "score dB", "spread", "depth", "rate", "rcs dB"]
+FEATURES = ["peak dB", "score dB", "spread", "depth", "rate", "rcs dB", "slips"]
 R_MIN_M = 0.5
 N_FRAMES = 400
 POOL_BINS = 8
@@ -170,6 +180,7 @@ def window_features(
         * 60,
         # the wall loss is the scene's; only a constant offset if it is wrong
         10 * np.log10(max(rcs_m2, 10 ** (RCS_FLOOR_DB / 10))),
+        np.log1p(phase_slips(X, b, cfg.frame_period_s)),
     ]
     return energy, fired, features, true_db
 
@@ -185,7 +196,7 @@ def dataset(
     person_db=None,
     steps=False,
 ):
-    """Features (n, 6), motion energy, CFAR flag, scene label, noise and
+    """Features (n, 7), motion energy, CFAR flag, scene label, noise and
     true RCS in dBsm (nan for empty and fan) of every window."""
     x, energy, gate, y, noise, true_db = [], [], [], [], [], []
     for kind in kinds:
@@ -235,7 +246,7 @@ def print_by_rcs(y, pred, true_db, edges_db):
             )
 
 
-def print_empty(args, cfg, breath, rcs_db, model, n_features, e_fit, y_fit, n_fit):
+def print_empty(args, cfg, breath, rcs_db, model, cols, e_fit, y_fit, n_fit):
     """False alarms on args.empty empty windows per noise level, drawn on
     from the counted seed, so the first --trials are the matrices' own."""
     x, energy, gate, _, noise, _ = dataset(
@@ -248,7 +259,7 @@ def print_empty(args, cfg, breath, rcs_db, model, n_features, e_fit, y_fit, n_fi
         ["empty"],
         steps=args.phase_steps,
     )
-    x = x[:, :n_features]
+    x = x[:, cols]
     if args.no_gate:
         named = model.predict(x)
     else:
@@ -277,13 +288,14 @@ def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
 
 def fig_name(args, stem):
     """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate][_phase-steps]
-    [_person-rcs-db<dB>].png"""
+    [_slips][_person-rcs-db<dB>].png"""
     flags = [
         ("overlap", args.overlap),
         ("rcs", args.rcs),
         ("rcs-overlap", args.rcs_overlap),
         ("no-gate", args.no_gate),
         ("phase-steps", args.phase_steps),
+        ("slips", args.slips),
     ]
     parts = [stem] + [f for f, on in flags if on]
     if args.person_rcs_db is not None:
@@ -396,6 +408,11 @@ def main():
         help="read the breathing rate from the phase steps",
     )
     ap.add_argument(
+        "--slips",
+        action="store_true",
+        help="add the phase slip count of the strongest bin (log 1 + n)",
+    )
+    ap.add_argument(
         "--plot",
         action="store_true",
         help="write the classifier confusion matrices to figures/",
@@ -427,8 +444,8 @@ def main():
         person_db=args.person_rcs_db,
         steps=args.phase_steps,
     )
-    n_features = len(FEATURES) if args.rcs else len(FEATURES) - 1
-    x_fit, x_new = x_fit[:, :n_features], x_new[:, :n_features]
+    cols = [0, 1, 2, 3, 4] + [5] * args.rcs + [6] * args.slips
+    x_fit, x_new = x_fit[:, cols], x_new[:, cols]
     if args.no_gate:
         classes = SCENES
         model = fit_softmax(x_fit, y_fit, len(SCENES), args.l2)
@@ -444,7 +461,7 @@ def main():
 
     print(f"weights on standardised features (l2 {args.l2})")
     print("            " + "".join(f"{s:>8s}" for s in classes))
-    for name, w in zip(FEATURES[:n_features] + ["bias"], model.weights):
+    for name, w in zip([FEATURES[c] for c in cols] + ["bias"], model.weights):
         print(f"  {name:10s}" + "".join(f"{v:8.2f}" for v in w))
     print(f"fit-set accuracy {np.mean(fit_pred == y_fit):.2f}")
 
@@ -468,7 +485,7 @@ def main():
             by_rcs.append((noise_std, y_new[sel], pred[sel], d_new[sel]))
 
     if args.empty:
-        print_empty(args, cfg, breath, rcs_db, model, n_features, e_fit, y_fit, n_fit)
+        print_empty(args, cfg, breath, rcs_db, model, cols, e_fit, y_fit, n_fit)
 
     if args.plot:
         name = fig_name(args, "confusion")

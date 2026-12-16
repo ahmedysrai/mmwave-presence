@@ -281,9 +281,9 @@ The datasheet's maximum ramp rate has not been checked against the
 
 - Find a measured RCS for cats and dogs, or say plainly that the pet
   range stays a guess.
-- Give the classifier a count of 2 pi slips in the chest phase as its
-  own feature, and read the rate from the phase steps
-  (`--phase-steps`). Far pets read as fan because slips pin their rate
-  to 6 bpm, the way a fan's rate is pinned; the phase steps fix the
-  rate but take away the only sign of a slipping phase the model had
-  (NOTES.md, 2026-12-14).
+- Decide whether the rate from the phase steps plus the slip count
+  (`--phase-steps --slips`) becomes the default. On the overlap scene
+  it gets back the people that the phase steps alone lost to fan, and
+  on the default scene it changes little; the gains are a few windows
+  in 100, about the size of the counting noise (NOTES.md, 2026-12-16).
+  Counting on more windows would settle it.

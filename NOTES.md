@@ -1031,3 +1031,40 @@ the share of frames with a jump near 2 pi) and read the rate from the
 phase steps. Depth still reads high through slips and could use the
 same count. Default stays the plain phase until that is in, so the
 older tables hold.
+
+## 2026-12-16
+
+Slip count as its own feature (vitals.phase_slips, classifier.py
+--slips). A slip after the low-pass is spread over a few frames, each
+step under pi, so counting single steps over 2.5 rad as on 12-14 is not
+a clean test. phase_slips takes the running median (11 frames) off each
+step, sums the rest over 5 frames and counts the stretches where that
+is over pi. Clean breaths give 0 across 3-10 mm and 0.2-0.67 Hz, except
+8 mm at 0.67 Hz and 10 mm at 0.5 Hz and up, which give 1: those spread
+past the 4 Hz cap of the auto cut and the filter itself makes the slip.
+That is the top corner of the overlap person range.
+
+classifier.py, counted windows (offset 777), people / pets / fans named
+right:
+
+    --overlap --rcs --rcs-overlap
+                    plain       steps       steps+slips  plain+slips
+      noise 0.1   79/82/98    75/84/98    83/84/97     82/82/98
+      noise 0.3   65/35/94    61/39/91    66/39/89     65/35/96
+      noise 1.0               26/12/15    27/13/14     26/12/14
+
+    default scene
+                    plain       steps       steps+slips
+      noise 0.1   98/86/98    98/92/98    99/91/98
+      noise 0.3   96/35/92    99/38/90    97/38/88
+      noise 1.0   45/2/16     47/3/15     45/3/15
+
+On the overlap scene the slip count gets back the people the phase
+steps lost to fan (person read as fan at 0.1: 16 -> 10), and ends a
+little ahead of the plain rate at 0.1. The fitted weight on slips is
+positive for fan and negative for person, as expected. On the default
+scene it adds nothing over the phase steps. Every change here is a few
+windows in 100, where the binomial spread is about 4, so none of it is
+settled; fans at 0.3 go 94 -> 89 against the plain rate. Default
+classifier output is unchanged (checked identical), and the default
+stays the plain rate until a larger count decides it.
