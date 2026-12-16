@@ -10,6 +10,7 @@ from mmpresence.vitals import (
     breathing_rate_hz,
     chest_phase_rad,
     doppler_spread_hz,
+    phase_slips,
 )
 
 
@@ -86,6 +87,44 @@ def test_phase_steps_ride_over_2pi_slips():
     # the spikes add a flat floor that can pull the line by up to half the
     # 0.05 Hz resolution
     assert steps == pytest.approx(0.45, abs=0.025)
+
+
+def four_slip_phase(cfg):
+    """2 mm at 0.45 Hz with four one-turn slips, each spread over three
+    frames (see test_phase_steps_ride_over_2pi_slips)."""
+    t = np.arange(400) * cfg.frame_period_s
+    lam_m = C_MPS / (cfg.fc_hz + cfg.bandwidth_hz / 2)
+    phi = 4 * np.pi * 0.001 * np.sin(2 * np.pi * 0.45 * t) / lam_m
+    for k0, sign in [(60, 1), (150, 1), (230, -1), (310, 1)]:
+        phi[k0:] += sign * 2 * np.pi * np.minimum(np.arange(400 - k0) + 1, 3) / 3
+    return np.exp(1j * phi)[:, None]
+
+
+def test_slips_counted_once_each():
+    cfg = ChirpConfig()
+    X = four_slip_phase(cfg)
+    assert phase_slips(X, 0, cfg.frame_period_s, lowpass_hz=None) == 4
+
+
+@pytest.mark.parametrize(("depth_m", "rate_hz"), [(0.010, 0.33), (0.006, 0.67)])
+def test_no_slips_in_a_clean_breath(depth_m, rate_hz):
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    X = chest_profiles(cfg, breathing_range_m(t, 2.5, rate_hz, depth_m))
+    assert phase_slips(X, chest_bin(cfg, 2.5), cfg.frame_period_s) == 0
+
+
+def test_running_median_follows_a_fast_deep_breath():
+    # 10 mm at 0.55 Hz turns the phase by up to 1.8 rad a frame. Without
+    # the low-pass that is no slip. With the auto cut it is one: the cut
+    # stops at 4 Hz and this breath spreads to about 6 Hz, so the filter
+    # takes the amplitude down at the fastest turns and the phase slips.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    X = chest_profiles(cfg, breathing_range_m(t, 2.5, 0.55, 0.010))
+    b = chest_bin(cfg, 2.5)
+    assert phase_slips(X, b, cfg.frame_period_s, lowpass_hz=None) == 0
+    assert phase_slips(X, b, cfg.frame_period_s) == 1
 
 
 def test_lowpass_keeps_the_deepest_breath():

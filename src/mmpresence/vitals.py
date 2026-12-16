@@ -18,6 +18,7 @@ low-pass cut is either too wide for the pet or too narrow for the person
 """
 
 import numpy as np
+from scipy.ndimage import median_filter
 from scipy.signal import butter, sosfiltfilt
 
 from mmpresence.fmcw import C_MPS
@@ -129,6 +130,37 @@ def breathing_rate_hz(
     f_hz = np.fft.rfftfreq(n_fft, frame_period_s)
     inside = (f_hz >= band_hz[0]) & (f_hz <= band_hz[1])
     return f_hz[inside][np.argmax(spec[inside])]
+
+
+def phase_slips(
+    profiles, bin_idx, frame_period_s, lowpass_hz="auto", med_frames=11, span=5
+):
+    """How many times the unwrapped phase of one bin slips by a turn.
+
+    A slip is where noise near a dip in the bin's amplitude carries the
+    phase once round, so np.unwrap adds a step of about 2 pi that the
+    chest never made. After the low-pass the turn is spread over a few
+    frames, each step under pi, so no single step gives it away (NOTES
+    12-14). Here each frame to frame step has its running median over
+    med_frames taken off, which a breath barely changes (a median keeps
+    a monotone run as it is and only clips the turning points of the
+    step), and the rest is summed over span frames. A stretch where that
+    sum is over pi counts as one slip.
+
+    med_frames of 11 is 0.55 s at 20 Hz, a quarter of the fastest breath
+    in the default band, and three smeared frames are still a minority
+    in it. Heavy noise adds events of its own; for the classifier that is
+    the same message, that the phase of the bin is not clean.
+    lowpass_hz is as in breathing_rate_hz. The auto cut stops at 4 Hz,
+    and the deepest fast breaths spread past it (10 mm at 0.5 Hz to about
+    6 Hz); the filter then makes one slip of its own.
+    """
+    if lowpass_hz == "auto":
+        lowpass_hz = auto_lowpass_hz(profiles, bin_idx, frame_period_s)
+    steps = np.diff(chest_phase_rad(profiles, bin_idx, frame_period_s, lowpass_hz))
+    rest = steps - median_filter(steps, med_frames, mode="nearest")
+    over = np.abs(np.convolve(rest, np.ones(span), mode="same")) > np.pi
+    return int(over[0] + np.count_nonzero(over[1:] & ~over[:-1]))
 
 
 def breath_depth_m(profiles, bin_idx, cfg, lowpass_hz="auto"):
