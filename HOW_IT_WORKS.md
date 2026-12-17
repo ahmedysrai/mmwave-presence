@@ -274,6 +274,14 @@ holds for this scene's room: a static wall and white noise. Anything
 that moves in a real empty room (curtains, a plant in a draught, a
 heater's air) is not simulated, and those would read as fan or worse.
 
+The rate from the phase steps (`--phase-steps`) reads far pets right
+much more often than the plain rate, but the classifier as a whole does
+not gain from it. Counted on 300 windows per scene and noise with a
+paired test (`--compare`, NOTES.md 2026-12-17), it names more pets
+right on both scenes and fewer fans, and on the overlap scene fewer
+people as well; the slip count does not win those back. The plain rate
+stays the default, and the tables above use it.
+
 The datasheet's maximum ramp rate has not been checked against the
 60 MHz/us slope used here; the IF and sampling limits have.
 
@@ -281,9 +289,5 @@ The datasheet's maximum ramp rate has not been checked against the
 
 - Find a measured RCS for cats and dogs, or say plainly that the pet
   range stays a guess.
-- Decide whether the rate from the phase steps plus the slip count
-  (`--phase-steps --slips`) becomes the default. On the overlap scene
-  it gets back the people that the phase steps alone lost to fan, and
-  on the default scene it changes little; the gains are a few windows
-  in 100, about the size of the counting noise (NOTES.md, 2026-12-16).
-  Counting on more windows would settle it.
+- Read the breath depth with the slip count in mind: it still reads
+  two to three times high through slips (NOTES.md, 2026-12-14).

@@ -1068,3 +1068,51 @@ windows in 100, where the binomial spread is about 4, so none of it is
 settled; fans at 0.3 go 94 -> 89 against the plain rate. Default
 classifier output is unchanged (checked identical), and the default
 stays the plain rate until a larger count decides it.
+
+## 2026-12-17
+
+Settling plain vs phase-step rate with and without the slip count on
+more windows. classifier.py --compare fits the four sets on the same
+windows (both rates are computed per window now) and counts each
+against plain with an exact paired test (classify.paired_sign_test):
+only the windows where the two disagree count. --compare at 100
+windows gives back the 12-16 table exactly.
+
+--trials 300 (fit on offset 0, counted on 777), right per 300, and in
+brackets only plain right / only this set right, two-sided p:
+
+    --overlap --rcs --rcs-overlap
+                  plain  plain+slips      steps         steps+slips
+      0.1 person   249   256 (1/8 .04)   231 (28/10 .01)  241 (18/10 .18)
+      0.1 pet      242   245 (0/3 .25)   246 (2/6 .29)    247 (3/8 .23)
+      0.1 fan      297   298 (0/1 1)     295 (4/2 .69)    285 (13/1 .00)
+      0.3 person   210   213 (3/6 .51)   197 (25/12 .05)  198 (24/12 .07)
+      0.3 pet      108   106 (3/1 .62)   115 (3/10 .09)   116 (3/11 .06)
+      0.3 fan      290   282 (10/2 .04)  275 (20/5 .00)   270 (26/6 .00)
+      past gate   1532  1530 (23/21 .88) 1487 (92/47 .000) 1487 (95/50 .000)
+
+    default scene
+      0.1 pet      268   270 (0/2 .50)   281 (2/15 .00)   281 (2/15 .00)
+      0.1 fan      297   294 (4/1 .38)   291 (8/2 .11)    285 (14/2 .00)
+      0.3 pet      122   123 (0/1 1)     133 (1/12 .00)   133 (1/12 .00)
+      0.3 fan      287   272 (16/1 .00)  267 (22/2 .00)   265 (24/2 .00)
+      1.0 pet        5     4 (1/0 1)      12 (0/7 .02)     13 (0/8 .01)
+      past gate   1713  1690 (35/12 .001) 1728 (40/55 .15) 1712 (55/54 1)
+
+(people on the default scene and noise 1.0 rows are in the run output;
+person at 0.1 is 298 or 299 for every set.)
+
+The 12-16 gain of steps+slips on overlap people at 0.1 (79 -> 83) does
+not hold: at 300 it is 249 -> 241. The phase-step rate is a real gain
+for pets on the default scene (11-13 windows in 300, p < 0.01) and a
+real loss for fans on both scenes (15-22 in 300 at 0.3), and on the
+overlap scene it also loses people (28/10 at 0.1). Over every window
+past the gate it is level on the default scene and clearly worse on the
+overlap one (92/47). The slip count on top changes little either way.
+The plain rate stays the default; no tables or figures change.
+
+Why fans go: the plain rate of a fan sits on the band floor (12-14),
+which the model reads as fan. Phase steps give fans a rate somewhere in
+the band, so that sign goes. The pets the phase steps win are the far
+ones with slips. A model that uses the phase-step rate only for windows
+with slips might keep both; not tried.
