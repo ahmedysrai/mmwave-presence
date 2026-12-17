@@ -33,6 +33,12 @@ counted windows alike. --slips adds the phase slip count of the
 strongest bin (vitals.phase_slips, as log(1 + n)), the other thing the
 plain rate was carrying: with slips the plain rate sits on the band
 floor, which the model had learnt as a sign of fan (NOTES 12-14).
+--compare fits the gated classifier four times on the same windows, with
+the plain rate, plain rate and slips, phase-step rate, and phase-step
+rate and slips (COMPARE; --rcs adds the RCS to each), and prints how
+many each gets right per scene and noise, with an exact paired test
+against plain (classify.paired_sign_test): the windows only one of the
+two gets right decide it, not the spread of each count.
 
 In an empty room the last three are read off whatever noise bin is
 strongest; they are numbers like any other, and the classifier learns
@@ -74,6 +80,8 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --phase-steps
     python experiments/classifier.py --phase-steps --slips
     python experiments/classifier.py --overlap --rcs --rcs-overlap --phase-steps --slips
+    python experiments/classifier.py --overlap --rcs --rcs-overlap --compare
+    python experiments/classifier.py --compare --trials 300  # about 6 min
 
 --empty N draws N empty windows per noise level from the counted seed
 and prints how many raise an alarm, with a 95 % Clopper-Pearson
@@ -106,7 +114,12 @@ from energy_threshold import (
 )
 
 from mmpresence.cfar import motion_cfar
-from mmpresence.classify import confusion_matrix, fit_softmax, rate_interval
+from mmpresence.classify import (
+    confusion_matrix,
+    fit_softmax,
+    paired_sign_test,
+    rate_interval,
+)
 from mmpresence.doppler import doppler_axis_hz, doppler_fft, low_band_score
 from mmpresence.rangeproc import (
     motion_energy,
@@ -124,7 +137,23 @@ from mmpresence.vitals import (
 )
 
 SCENES = ["empty", "person", "pet", "fan"]
-FEATURES = ["peak dB", "score dB", "spread", "depth", "rate", "rcs dB", "slips"]
+FEATURES = [
+    "peak dB",
+    "score dB",
+    "spread",
+    "depth",
+    "rate",
+    "rcs dB",
+    "slips",
+    "rate steps",
+]
+# --compare: feature columns of each set, before --rcs adds column 5
+COMPARE = {
+    "plain": [0, 1, 2, 3, 4],
+    "plain+slips": [0, 1, 2, 3, 4, 6],
+    "steps": [0, 1, 2, 3, 7],
+    "steps+slips": [0, 1, 2, 3, 7, 6],
+}
 R_MIN_M = 0.5
 N_FRAMES = 400
 POOL_BINS = 8
@@ -133,9 +162,7 @@ RCS_FLOOR_DB = -40.0
 FIG_DIR = Path(__file__).resolve().parent.parent / "figures"
 
 
-def window_features(
-    cfg, kind, noise_std, rng, breath, rcs_db, person_db=None, steps=False
-):
+def window_features(cfg, kind, noise_std, rng, breath, rcs_db, person_db=None):
     t = np.arange(N_FRAMES) * cfg.frame_period_s
     r, a = scene_targets(
         cfg,
@@ -174,13 +201,12 @@ def window_features(
         # the full band below the 6 Hz floor
         min(doppler_spread_hz(X, b, cfg.frame_period_s), SPREAD_FLOOR_HZ),
         breath_depth_m(X, b, cfg) * 1e3,
-        breathing_rate_hz(
-            X, b, cfg.frame_period_s, lowpass_hz="auto", phase_steps=steps
-        )
-        * 60,
+        breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto") * 60,
         # the wall loss is the scene's; only a constant offset if it is wrong
         10 * np.log10(max(rcs_m2, 10 ** (RCS_FLOOR_DB / 10))),
         np.log1p(phase_slips(X, b, cfg.frame_period_s)),
+        breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto", phase_steps=True)
+        * 60,
     ]
     return energy, fired, features, true_db
 
@@ -194,9 +220,8 @@ def dataset(
     rcs_db=None,
     kinds=SCENES,
     person_db=None,
-    steps=False,
 ):
-    """Features (n, 7), motion energy, CFAR flag, scene label, noise and
+    """Features (n, 8), motion energy, CFAR flag, scene label, noise and
     true RCS in dBsm (nan for empty and fan) of every window."""
     x, energy, gate, y, noise, true_db = [], [], [], [], [], []
     for kind in kinds:
@@ -205,7 +230,7 @@ def dataset(
             rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
             for _ in range(trials):
                 e, g, f, d = window_features(
-                    cfg, kind, noise_std, rng, breath, rcs_db, person_db, steps
+                    cfg, kind, noise_std, rng, breath, rcs_db, person_db
                 )
                 x.append(f)
                 energy.append(e)
@@ -257,7 +282,6 @@ def print_empty(args, cfg, breath, rcs_db, model, cols, e_fit, y_fit, n_fit):
         breath,
         rcs_db,
         ["empty"],
-        steps=args.phase_steps,
     )
     x = x[:, cols]
     if args.no_gate:
@@ -279,6 +303,46 @@ def print_empty(args, cfg, breath, rcs_db, model, cols, e_fit, y_fit, n_fit):
             f"  {noise_std:5g} {k:8d} {k / args.empty:7.2%}  {low:6.2%} to {high:5.2%}"
             f" {counts[1]:8d} {counts[2]:4d} {counts[3]:4d} {base:8d}"
         )
+
+
+def compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new):
+    """Fit the gated classifier on each COMPARE feature set and count
+    them on the same windows. Each set's right count per scene and noise,
+    and against plain: windows only plain got right, only the set got
+    right, and the exact two-sided p of that split (paired_sign_test).
+    The CFAR gate is the same for every set, so empty rows and gate
+    losses match and the differences are all in the softmax."""
+    rights = {}
+    sel = g_fit & (y_fit > 0)
+    for name, cols in COMPARE.items():
+        cols = cols + [5] * args.rcs
+        model = fit_softmax(x_fit[sel][:, cols], y_fit[sel] - 1, 3, args.l2)
+        pred = np.where(g_new, model.predict(x_new[:, cols]) + 1, 0)
+        rights[name] = pred == y_new
+    others = list(COMPARE)[1:]
+    print(
+        f"right per {args.trials} windows, seed offset {args.seed_offset}; "
+        "vs plain: only plain right / only this set right, p"
+    )
+    print("  noise  scene " + "".join(f"{n:>22s}" for n in COMPARE))
+    for noise_std in args.noise:
+        for label in (1, 2, 3):
+            s = (n_new == noise_std) & (y_new == label)
+            row = f"  {noise_std:5g}  {SCENES[label]:6s}"
+            row += f"{np.count_nonzero(rights['plain'][s]):22d}"
+            for name in others:
+                n_a, n_b, p = paired_sign_test(rights["plain"][s], rights[name][s])
+                cell = f"{np.count_nonzero(rights[name][s])} ({n_a}/{n_b} p {p:.2f})"
+                row += f"{cell:>22s}"
+            print(row)
+    print("  all windows past the gate, every noise level")
+    past = g_new & (y_new > 0)
+    row = f"  {'':5s}  {'':6s}{np.count_nonzero(rights['plain'][past]):22d}"
+    for name in others:
+        n_a, n_b, p = paired_sign_test(rights["plain"][past], rights[name][past])
+        cell = f"{np.count_nonzero(rights[name][past])} ({n_a}/{n_b} p {p:.3f})"
+        row += f"{cell:>22s}"
+    print(row)
 
 
 def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
@@ -417,7 +481,14 @@ def main():
         action="store_true",
         help="write the classifier confusion matrices to figures/",
     )
+    ap.add_argument(
+        "--compare",
+        action="store_true",
+        help="fit each COMPARE feature set on the same windows, paired counts",
+    )
     args = ap.parse_args()
+    if args.compare and (args.phase_steps or args.slips or args.no_gate):
+        ap.error("--compare fits every rate and slip set itself, gated")
     if args.rcs_overlap and args.person_rcs_db is not None:
         ap.error("--rcs-overlap draws the person RCS; drop --person-rcs-db")
     cfg = ChirpConfig()
@@ -432,7 +503,6 @@ def main():
         breath,
         rcs_db,
         person_db=args.person_rcs_db,
-        steps=args.phase_steps,
     )
     x_new, e_new, g_new, y_new, n_new, d_new = dataset(
         cfg,
@@ -442,9 +512,12 @@ def main():
         breath,
         rcs_db,
         person_db=args.person_rcs_db,
-        steps=args.phase_steps,
     )
-    cols = [0, 1, 2, 3, 4] + [5] * args.rcs + [6] * args.slips
+    if args.compare:
+        compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new)
+        return
+    rate = 7 if args.phase_steps else 4
+    cols = [0, 1, 2, 3, rate] + [5] * args.rcs + [6] * args.slips
     x_fit, x_new = x_fit[:, cols], x_new[:, cols]
     if args.no_gate:
         classes = SCENES

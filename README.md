@@ -132,6 +132,7 @@ python experiments/classifier.py --person-rcs-db -6.6
 python experiments/classifier.py --phase-steps
 python experiments/classifier.py --phase-steps --slips
 python experiments/classifier.py --overlap --rcs --rcs-overlap --phase-steps --slips
+python experiments/classifier.py --overlap --rcs --rcs-overlap --compare --trials 300
 python experiments/fan_spectrum.py        # about 15 s, writes figures/
 ```
 
