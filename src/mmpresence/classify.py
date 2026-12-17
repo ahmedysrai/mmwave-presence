@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import minimize
 from scipy.special import logsumexp
-from scipy.stats import beta
+from scipy.stats import beta, binom
 
 
 @dataclass
@@ -91,3 +91,24 @@ def rate_interval(k, n, conf=0.95):
     low = beta.ppf(a, k, n - k + 1) if k > 0 else 0.0
     high = beta.ppf(1 - a, k + 1, n - k) if k < n else 1.0
     return float(low), float(high)
+
+
+def paired_sign_test(a_right, b_right):
+    """Exact McNemar test for two classifiers counted on the same windows.
+
+    a_right and b_right say, per window, whether each got it right. Only
+    the windows where they differ carry information: n_a where only A is
+    right, n_b where only B is. Under "equally good" each of those is a
+    fair coin, so the two-sided p value is twice the binomial tail of the
+    smaller count, capped at 1. Returns (n_a, n_b, p).
+    """
+    a_right = np.asarray(a_right, dtype=bool)
+    b_right = np.asarray(b_right, dtype=bool)
+    if a_right.shape != b_right.shape:
+        raise ValueError("a_right and b_right must be the same length")
+    n_a = int(np.count_nonzero(a_right & ~b_right))
+    n_b = int(np.count_nonzero(b_right & ~a_right))
+    if n_a + n_b == 0:
+        return n_a, n_b, 1.0
+    p = min(1.0, 2 * binom.cdf(min(n_a, n_b), n_a + n_b, 0.5))
+    return n_a, n_b, float(p)

@@ -1,7 +1,12 @@
 import numpy as np
 import pytest
 
-from mmpresence.classify import confusion_matrix, fit_softmax, rate_interval
+from mmpresence.classify import (
+    confusion_matrix,
+    fit_softmax,
+    paired_sign_test,
+    rate_interval,
+)
 
 
 def blobs(rng, n=200):
@@ -116,3 +121,29 @@ def test_rate_interval_covers_at_least_the_stated_share():
 def test_rate_interval_rejects_k_outside_0_to_n():
     with pytest.raises(ValueError):
         rate_interval(5, 4)
+
+
+def test_paired_sign_test_counts_only_the_windows_where_they_differ():
+    a = [True, True, True, False, False, True]
+    b = [True, False, False, True, False, True]
+    n_a, n_b, _ = paired_sign_test(a, b)
+    assert (n_a, n_b) == (2, 1)
+
+
+def test_paired_sign_test_matches_the_hand_binomial_tail():
+    # 1 window against 9: 2 * (1 + 10) / 2**10
+    a = [True] + [False] * 9 + [True] * 50
+    b = [False] + [True] * 9 + [True] * 50
+    n_a, n_b, p = paired_sign_test(a, b)
+    assert (n_a, n_b) == (1, 9)
+    assert p == pytest.approx(22 / 1024)
+
+
+def test_paired_sign_test_is_1_for_a_tie_and_for_no_disagreement():
+    assert paired_sign_test([True, False], [False, True])[2] == 1.0
+    assert paired_sign_test([True, False], [True, False]) == (0, 0, 1.0)
+
+
+def test_paired_sign_test_rejects_different_lengths():
+    with pytest.raises(ValueError):
+        paired_sign_test([True, False], [True])
