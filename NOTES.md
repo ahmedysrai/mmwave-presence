@@ -1160,3 +1160,29 @@ motion, which cuts the swing at the rate itself. The std reads these
 people right only because the staircase the drops leave adds back about
 as much. The simulated breath is a pure sine, which suits the fit; a
 real breath with harmonics would read shallow by their share.
+
+Does it help the classifier? classifier.py now keeps both depths per
+window (column 8 "depth line", at the plain rate) and --compare has two
+more sets: "line depth" (fitted sine in place of the std) and "both
+depths". --trials 300, fit on offset 0, counted on 777, right per 300
+and (only plain right / only this set right, p):
+
+    --overlap --rcs --rcs-overlap   plain   line depth       both depths
+      0.1 person                     249    263 (4/18 .00)   259 (4/14 .03)
+      0.3 person                     210    215 (5/10 .30)   213 (5/8 .58)
+      1.0 person                      78     71 (8/1 .04)     71 (8/1 .04)
+      pets and fans                  within 2 of plain, p >= 0.6
+      past gate                     1532   1545 (37/50 .20) 1544 (30/42 .20)
+
+    default scene
+      0.1 pet                        268    275 (2/9 .07)    278 (0/10 .00)
+      0.3 fan                        287    278 (11/2 .02)   279 (9/1 .02)
+      past gate                     1713   1708 (37/32 .63) 1722 (20/29 .25)
+
+On the overlap scene the fitted depth names 14 more people right at
+noise 0.1, which is what the depth table predicts: pets no longer read
+deep and land on people's side. At noise 1.0, where people with slips
+read 0.7 of their depth, 7 people go the other way, and on the default
+scene fans at 0.3 lose 9 to 11. Over every window past the gate
+neither set is ahead (p 0.2 and above). The std stays the default;
+--line-depth swaps the fitted sine in.

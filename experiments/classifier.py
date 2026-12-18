@@ -33,9 +33,12 @@ counted windows alike. --slips adds the phase slip count of the
 strongest bin (vitals.phase_slips, as log(1 + n)), the other thing the
 plain rate was carrying: with slips the plain rate sits on the band
 floor, which the model had learnt as a sign of fan (NOTES 12-14).
---compare fits the gated classifier four times on the same windows, with
-the plain rate, plain rate and slips, phase-step rate, and phase-step
-rate and slips (COMPARE; --rcs adds the RCS to each), and prints how
+--line-depth reads the depth from a sine fitted at the plain rate
+(breath_depth_m line_hz) instead of the std of the phase (NOTES 12-18).
+--compare fits the gated classifier six times on the same windows, with
+the plain rate, plain rate and slips, phase-step rate, phase-step rate
+and slips, the fitted-sine depth, and both depths (COMPARE; --rcs adds
+the RCS to each), and prints how
 many each gets right per scene and noise, with an exact paired test
 against plain (classify.paired_sign_test): the windows only one of the
 two gets right decide it, not the spread of each count.
@@ -81,6 +84,7 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --phase-steps --slips
     python experiments/classifier.py --overlap --rcs --rcs-overlap --phase-steps --slips
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare
+    python experiments/classifier.py --overlap --rcs --rcs-overlap --line-depth
     python experiments/classifier.py --compare --trials 300  # about 6 min
 
 --empty N draws N empty windows per noise level from the counted seed
@@ -146,6 +150,7 @@ FEATURES = [
     "rcs dB",
     "slips",
     "rate steps",
+    "depth line",
 ]
 # --compare: feature columns of each set, before --rcs adds column 5
 COMPARE = {
@@ -153,6 +158,8 @@ COMPARE = {
     "plain+slips": [0, 1, 2, 3, 4, 6],
     "steps": [0, 1, 2, 3, 7],
     "steps+slips": [0, 1, 2, 3, 7, 6],
+    "line depth": [0, 1, 2, 8, 4],
+    "both depths": [0, 1, 2, 3, 4, 8],
 }
 R_MIN_M = 0.5
 N_FRAMES = 400
@@ -194,6 +201,7 @@ def window_features(cfg, kind, noise_std, rng, breath, rcs_db, person_db=None):
         true_db = 20 * np.log10(a[0, 0] * r[0, 0] ** 2) + 2 * WALL_LOSS_DB
     else:
         true_db = np.nan
+    rate_hz = breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto")
     features = [
         10 * np.log10(p.max() / np.median(p)),
         10 * np.log10(max(score[far].max(), 1.0)),
@@ -201,12 +209,13 @@ def window_features(cfg, kind, noise_std, rng, breath, rcs_db, person_db=None):
         # the full band below the 6 Hz floor
         min(doppler_spread_hz(X, b, cfg.frame_period_s), SPREAD_FLOOR_HZ),
         breath_depth_m(X, b, cfg) * 1e3,
-        breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto") * 60,
+        rate_hz * 60,
         # the wall loss is the scene's; only a constant offset if it is wrong
         10 * np.log10(max(rcs_m2, 10 ** (RCS_FLOOR_DB / 10))),
         np.log1p(phase_slips(X, b, cfg.frame_period_s)),
         breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto", phase_steps=True)
         * 60,
+        breath_depth_m(X, b, cfg, line_hz=rate_hz) * 1e3,
     ]
     return energy, fired, features, true_db
 
@@ -221,7 +230,7 @@ def dataset(
     kinds=SCENES,
     person_db=None,
 ):
-    """Features (n, 8), motion energy, CFAR flag, scene label, noise and
+    """Features (n, 9), motion energy, CFAR flag, scene label, noise and
     true RCS in dBsm (nan for empty and fan) of every window."""
     x, energy, gate, y, noise, true_db = [], [], [], [], [], []
     for kind in kinds:
@@ -352,7 +361,7 @@ def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
 
 def fig_name(args, stem):
     """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate][_phase-steps]
-    [_slips][_person-rcs-db<dB>].png"""
+    [_slips][_line-depth][_person-rcs-db<dB>].png"""
     flags = [
         ("overlap", args.overlap),
         ("rcs", args.rcs),
@@ -360,6 +369,7 @@ def fig_name(args, stem):
         ("no-gate", args.no_gate),
         ("phase-steps", args.phase_steps),
         ("slips", args.slips),
+        ("line-depth", args.line_depth),
     ]
     parts = [stem] + [f for f, on in flags if on]
     if args.person_rcs_db is not None:
@@ -477,6 +487,11 @@ def main():
         help="add the phase slip count of the strongest bin (log 1 + n)",
     )
     ap.add_argument(
+        "--line-depth",
+        action="store_true",
+        help="read the breath depth from a sine fitted at the rate",
+    )
+    ap.add_argument(
         "--plot",
         action="store_true",
         help="write the classifier confusion matrices to figures/",
@@ -487,8 +502,10 @@ def main():
         help="fit each COMPARE feature set on the same windows, paired counts",
     )
     args = ap.parse_args()
-    if args.compare and (args.phase_steps or args.slips or args.no_gate):
-        ap.error("--compare fits every rate and slip set itself, gated")
+    if args.compare and (
+        args.phase_steps or args.slips or args.line_depth or args.no_gate
+    ):
+        ap.error("--compare fits every rate, slip and depth set itself, gated")
     if args.rcs_overlap and args.person_rcs_db is not None:
         ap.error("--rcs-overlap draws the person RCS; drop --person-rcs-db")
     cfg = ChirpConfig()
@@ -517,7 +534,8 @@ def main():
         compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new)
         return
     rate = 7 if args.phase_steps else 4
-    cols = [0, 1, 2, 3, rate] + [5] * args.rcs + [6] * args.slips
+    depth = 8 if args.line_depth else 3
+    cols = [0, 1, 2, depth, rate] + [5] * args.rcs + [6] * args.slips
     x_fit, x_new = x_fit[:, cols], x_new[:, cols]
     if args.no_gate:
         classes = SCENES

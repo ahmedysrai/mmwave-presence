@@ -289,5 +289,8 @@ The datasheet's maximum ramp rate has not been checked against the
 
 - Find a measured RCS for cats and dogs, or say plainly that the pet
   range stays a guess.
-- Read the breath depth with the slip count in mind: it still reads
-  two to three times high through slips (NOTES.md, 2026-12-14).
+- Read the breath depth so that both far pets and deep people come out
+  right. The std of the phase reads pets with slips 1.3 to 1.9 times
+  deep; a sine fitted at the rate (`--line-depth`) reads them right but
+  reads deep people with slips at 0.7 to 0.85, and the classifier ends
+  level either way (NOTES.md, 2026-12-18).
