@@ -259,3 +259,28 @@ def test_depth_in_noise_needs_the_lowpass():
         med[depth_m] = np.median(est)
         assert depth_m < med[depth_m] < 1.5 * depth_m
     assert med[0.003] < med[0.004]
+
+
+@pytest.mark.parametrize("rate_hz", [0.21, 0.37, 0.55])
+def test_line_depth_of_clean_breathing(rate_hz):
+    # Not whole cycles and a lean under the breath: the sine and the line
+    # are fitted together, so neither takes from the other.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    r = breathing_range_m(t, 2.5, rate_hz, 0.004) + 0.01 * t / t[-1]
+    X = chest_profiles(cfg, r)
+    b = chest_bin(cfg, 2.5)
+    est = breath_depth_m(X, b, cfg, lowpass_hz=None, line_hz=rate_hz)
+    assert est == pytest.approx(0.004, rel=0.01)
+
+
+def test_line_depth_rides_over_2pi_slips():
+    # The four slips leave a 25 rad staircase under the 2 mm breath; the
+    # std of the detrended phase takes it in and reads near 4 mm, the
+    # fitted sine at the breathing rate stays within 10 %.
+    cfg = ChirpConfig()
+    X = four_slip_phase(cfg)
+    std = breath_depth_m(X, 0, cfg, lowpass_hz=None)
+    line = breath_depth_m(X, 0, cfg, lowpass_hz=None, line_hz=0.45)
+    assert std > 0.0035
+    assert line == pytest.approx(0.002, rel=0.1)

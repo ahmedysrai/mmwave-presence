@@ -163,7 +163,7 @@ def phase_slips(
     return int(over[0] + np.count_nonzero(over[1:] & ~over[:-1]))
 
 
-def breath_depth_m(profiles, bin_idx, cfg, lowpass_hz="auto"):
+def breath_depth_m(profiles, bin_idx, cfg, lowpass_hz="auto", line_hz=None):
     """Peak-to-peak chest motion from the swing of the bin's phase, in m.
 
     The phase turns by 4 pi dR / lambda, with lambda at the chirp mean
@@ -174,11 +174,25 @@ def breath_depth_m(profiles, bin_idx, cfg, lowpass_hz="auto"):
     adds a step and reads as a deeper breath, and noise adds its own
     phase variance. The detrend also takes off the part of the breath
     that lines up with a ramp: up to 2 % for four cycles in the window.
+
+    With line_hz (the breathing rate, from breathing_rate_hz) the swing is
+    instead twice the amplitude of a sine at line_hz, fitted by least
+    squares together with the straight line. Slips and noise spread over
+    every frequency and only the part at line_hz gets into the fit, so
+    a far pet whose phase slips a few times reads close to its depth
+    where the std reads it 1.5 to 2 times deep (NOTES 12-18). The fit
+    takes only the fundamental: a breath with harmonics reads shallow by
+    their share, and a wrong line_hz reads shallow too.
     """
     if lowpass_hz == "auto":
         lowpass_hz = auto_lowpass_hz(profiles, bin_idx, cfg.frame_period_s)
     phi = chest_phase_rad(profiles, bin_idx, cfg.frame_period_s, lowpass_hz)
-    k = np.arange(len(phi))
-    phi = phi - np.polyval(np.polyfit(k, phi, 1), k)
     lam_m = C_MPS / (cfg.fc_hz + cfg.bandwidth_hz / 2)
+    k = np.arange(len(phi))
+    if line_hz is not None:
+        w = 2 * np.pi * line_hz * cfg.frame_period_s * k
+        basis = np.column_stack([np.cos(w), np.sin(w), k, np.ones_like(w)])
+        c = np.linalg.lstsq(basis, phi, rcond=None)[0]
+        return 2 * np.hypot(c[0], c[1]) * lam_m / (4 * np.pi)
+    phi = phi - np.polyval(np.polyfit(k, phi, 1), k)
     return 2 * np.sqrt(2) * phi.std() * lam_m / (4 * np.pi)
