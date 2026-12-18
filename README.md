@@ -119,6 +119,8 @@ python experiments/breathing_rate.py      # about 15 s
 python experiments/breathing_rate.py --lowpass 2
 python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
 python experiments/breathing_rate.py --phase-steps
+python experiments/breath_depth.py        # about 15 s
+python experiments/breath_depth.py --overlap --trials 300 --seed-offset 777
 python experiments/person_vs_pet.py      # about 25 s
 python experiments/person_vs_pet.py --overlap
 python experiments/classifier.py --plot  # about 2 min, writes figures/

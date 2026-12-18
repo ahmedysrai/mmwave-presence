@@ -1,0 +1,114 @@
+"""Breath depth at the strongest moving range bin, against the simulated depth.
+
+Same person and pet scenes, seeds and wall as breathing_rate.py: the
+range bin beyond 0.5 m with the most motion energy after static removal
+is taken as the chest, and vitals.breath_depth_m reads the depth from
+its phase with the auto low-pass, twice: from the std of the phase, and
+from a sine fitted at the breathing rate the same window reads
+(line_hz, rate from breathing_rate_hz with the auto cut). Only the
+windows CFAR over range flags are counted, since those are the ones a
+depth would be reported for.
+
+Printed per scene and noise level: the windows, how many have a slip
+(vitals.phase_slips), and for each depth the median of read / drawn and
+the share within 1 mm, over all flagged windows and over the ones with a
+slip. --overlap draws the breaths from energy_threshold.BREATH_OVERLAP.
+
+    python experiments/breath_depth.py
+    python experiments/breath_depth.py --trials 300 --seed-offset 777
+    python experiments/breath_depth.py --overlap
+"""
+
+import argparse
+
+import numpy as np
+from energy_threshold import (
+    BREATH_OVERLAP,
+    BREATH_SPLIT,
+    FAN_RCS_M2,
+    TEST_SEED,
+    WALL_M,
+    WALL_RCS_M2,
+    scene_targets,
+)
+
+from mmpresence.cfar import motion_cfar
+from mmpresence.rangeproc import range_axis_m, range_fft, remove_static
+from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
+from mmpresence.vitals import breath_depth_m, breathing_rate_hz, phase_slips
+
+R_MIN_M = 0.5
+N_FRAMES = 400
+
+
+def trial(cfg, kind, noise_std, rng, breath, window_pfa=0.01):
+    """(drawn depth m, CFAR fired, slips, depth m from the std, depth m
+    from the fitted sine)."""
+    # scene_targets draws range, rate and depth first for a person or pet
+    peek = np.random.default_rng()
+    peek.bit_generator.state = rng.bit_generator.state
+    (f_lo, f_hi), (d_lo, d_hi) = breath[kind]
+    peek.uniform(1.5, 5.0), peek.uniform(f_lo, f_hi)
+    depth_m = peek.uniform(d_lo, d_hi)
+
+    t = np.arange(N_FRAMES) * cfg.frame_period_s
+    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath=breath)
+    ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
+    amps = np.vstack(
+        [np.full((1, N_FRAMES), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
+    )
+    X = range_fft(if_frames(cfg, ranges, amps, noise_std, rng))
+    far = range_axis_m(cfg) >= R_MIN_M
+    p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
+    b = np.flatnonzero(far)[0] + np.argmax(p)
+    return (
+        depth_m,
+        motion_cfar(p, N_FRAMES, window_pfa).any(),
+        phase_slips(X, b, cfg.frame_period_s),
+        breath_depth_m(X, b, cfg),
+        breath_depth_m(
+            X,
+            b,
+            cfg,
+            line_hz=breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto"),
+        ),
+    )
+
+
+def summary(rows):
+    if len(rows) == 0:
+        return f"{0:4d}" + "      -" * 4
+    true, _, _, std, line = rows.T
+    cells = []
+    for est in (std, line):
+        cells += [np.median(est / true), np.mean(np.abs(est - true) <= 1e-3)]
+    return f"{len(rows):4d}" + "".join(f"  {c:5.2f}" for c in cells)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--trials", type=int, default=100)
+    ap.add_argument("--noise", type=float, nargs="+", default=[0.1, 0.3, 1.0])
+    ap.add_argument("--seed-offset", type=int, default=0)
+    ap.add_argument(
+        "--overlap", action="store_true", help="person and pet ranges overlap"
+    )
+    args = ap.parse_args()
+    cfg = ChirpConfig()
+    breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
+    print("CFAR windows; read / drawn depth (median) and share within 1 mm")
+    print("                            std          fitted sine")
+    print("scene   noise  windows   n  ratio  <=1mm  ratio  <=1mm")
+    for kind in ("person", "pet"):
+        for noise_std in args.noise:
+            rng = np.random.default_rng(TEST_SEED[kind] + args.seed_offset)
+            rows = np.array(
+                [trial(cfg, kind, noise_std, rng, breath) for _ in range(args.trials)]
+            )
+            rows = rows[rows[:, 1] > 0]
+            for name, sel in [("all", slice(None)), ("slips", rows[:, 2] > 0)]:
+                print(f"{kind:6s}  {noise_std:5.1f}  {name:7s}" + summary(rows[sel]))
+
+
+if __name__ == "__main__":
+    main()

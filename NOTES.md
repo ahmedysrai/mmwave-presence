@@ -1116,3 +1116,47 @@ which the model reads as fan. Phase steps give fans a rate somewhere in
 the band, so that sign goes. The pets the phase steps win are the far
 ones with slips. A model that uses the phase-step rate only for windows
 with slips might keep both; not tried.
+
+## 2026-12-18
+
+Breath depth through slips. experiments/breath_depth.py reads the depth
+at the strongest bin of CFAR windows and compares it with the depth the
+scene drew. First try: take the slips out of the phase before the std
+(set the steps around each phase_slips event to their running median,
+then sum back). It moved little: far pets with slips at noise 0.1 went
+from 1.61 to 1.63 times the drawn depth (within 1 mm 0.13 -> 0.27), at
+0.3 from 1.94 to 1.72. Looking at single far pets, the phase left after
+taking off the true breath has a std of about 3 rad, as large as the
+breath itself, so the slips are only part of it; the low-passed noise
+at that SNR wanders on its own. Dropped, not committed.
+
+Second try: fit a sine at the window's own rate (plain rate, auto cut)
+together with a straight line, and take twice its amplitude
+(breath_depth_m line_hz). Noise and slips spread over the band and only
+the part at the rate gets in. Read / drawn depth (median) and share
+within 1 mm, CFAR windows:
+
+    default scene, default seeds       std          fitted sine
+      pet    0.1  all  (99)         1.00  0.84      0.99  0.99
+      pet    0.1  slips (15)        1.61  0.13      0.91  0.93
+      pet    0.3  all  (53)         1.03  0.72      1.00  0.96
+      person 0.3  slips (35)        0.97  0.83      0.85  0.46
+      person 1.0  all  (51)         0.99  0.76      0.85  0.55
+
+    --overlap, offset 777, 300 windows
+      person 0.1  all (300)         0.99  0.94      1.00  0.92
+      person 0.3  all (298)         0.99  0.83      0.98  0.70
+      person 1.0  all (142)         1.00  0.62      0.84  0.50
+      pet    0.1  all (296)         1.00  0.84      0.99  0.92
+      pet    0.3  all (150)         1.04  0.70      0.97  0.83
+      pet    1.0  all  (20)         1.86  0.20      0.92  0.50
+
+So the fit fixes the pets, as hoped, and loses deep people with slips:
+they read 0.7 to 0.85 of their depth. Fitting at the true rate gives
+the same 0.72 for people with slips at noise 1.0, so the rate is not
+the cause. For a deep breath the phase turns about 1 rad a frame at its
+fastest, and noise there makes np.unwrap drop a turn against the
+motion, which cuts the swing at the rate itself. The std reads these
+people right only because the staircase the drops leave adds back about
+as much. The simulated breath is a pure sine, which suits the fit; a
+real breath with harmonics would read shallow by their share.
