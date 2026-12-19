@@ -103,8 +103,10 @@ Doppler ($J_0^2$ of the phase swing) and the Hann scalloping loss.
 Every signal here comes from the simulator. The radar settings are an assumed
 configuration inside the TI IWR6843 limits (datasheet SWRS219F, device
 comparison table: 60 to 64 GHz, 10 MHz maximum IF, 12.5 Msps maximum
-complex sampling): 60 MHz/us slope, 256 samples at 5 Msps, one chirp
-per 50 ms frame, one receive channel.
+complex sampling; section 7.9 RF Specification: 250 MHz/us ramp rate):
+60 MHz/us slope, 256 samples at 5 Msps, one chirp per 50 ms frame, one
+receive channel. `tests/test_sim.py` checks the defaults against all
+four.
 
 The generator assumes:
 
@@ -281,9 +283,6 @@ paired test (`--compare`, NOTES.md 2026-12-17), it names more pets
 right on both scenes and fewer fans, and on the overlap scene fewer
 people as well; the slip count does not win those back. The plain rate
 stays the default, and the tables above use it.
-
-The datasheet's maximum ramp rate has not been checked against the
-60 MHz/us slope used here; the IF and sampling limits have.
 
 ## Next steps
 

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from mmpresence.fmcw import range_resolution_m
+from mmpresence.fmcw import C_MPS, range_resolution_m
 from mmpresence.sim import (
     ChirpConfig,
     breathing_range_m,
@@ -16,11 +16,29 @@ def rng():
     return np.random.default_rng(7)
 
 
+# TI IWR6843 datasheet SWRS219F (rev. Apr 2025): device comparison table
+# for the IF and complex sampling limits, section 7.9 RF Specification for
+# the ramp rate.
+IWR6843_MAX_IF_HZ = 10e6
+IWR6843_MAX_COMPLEX_FS_HZ = 12.5e6
+IWR6843_RAMP_RATE_HZ_PER_S = 250e12
+
+
 def test_default_config_fits_iwr6843_band():
     cfg = ChirpConfig()
     assert 60e9 <= cfg.fc_hz and cfg.fc_hz + cfg.bandwidth_hz <= 64e9
     assert cfg.max_range_m == pytest.approx(12.49, abs=0.01)
     assert range_resolution_m(cfg.bandwidth_hz) == pytest.approx(0.0488, abs=1e-4)
+
+
+def test_default_config_within_iwr6843_if_sampling_and_ramp_limits():
+    cfg = ChirpConfig()
+    # complex sampling: the highest beat the samples hold is fs, at max range
+    beat_at_max_range_hz = 2 * cfg.slope_hz_per_s * cfg.max_range_m / C_MPS
+    assert beat_at_max_range_hz == pytest.approx(cfg.fs_hz)
+    assert beat_at_max_range_hz <= IWR6843_MAX_IF_HZ
+    assert cfg.fs_hz <= IWR6843_MAX_COMPLEX_FS_HZ
+    assert cfg.slope_hz_per_s <= IWR6843_RAMP_RATE_HZ_PER_S
 
 
 def test_static_target_beat_lands_in_its_range_bin(rng):

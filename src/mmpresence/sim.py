@@ -24,9 +24,10 @@ class ChirpConfig:
 
     Defaults are an assumed configuration inside the TI IWR6843 limits
     (SWRS219F, device comparison table: 60 to 64 GHz RF, 10 MHz max IF,
-    12.5 Msps max complex sampling). 256 samples at 5 Msps with a
-    60 MHz/us slope sweeps 3.07 GHz, so range bins are 4.9 cm and the
-    unambiguous range is 12.5 m (beat 5 MHz, under the 10 MHz IF limit).
+    12.5 Msps max complex sampling; section 7.9: 250 MHz/us ramp rate).
+    256 samples at 5 Msps with a 60 MHz/us slope sweeps 3.07 GHz, so range
+    bins are 4.9 cm and the unambiguous range is 12.5 m (beat 5 MHz, under
+    the 10 MHz IF limit).
     A 20 Hz frame rate is well above twice a 0.5 Hz breathing rate.
     """
 
