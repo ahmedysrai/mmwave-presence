@@ -147,11 +147,19 @@ Which numbers have a source:
   mean (results below). Those were standing adults seen whole; a seated or
   lying person behind a wall, and the share of the return that moves
   with breathing, were not measured.
-- Pet RCS (0.05 m^2 default, -20 to -5 dBsm overlapping), pet and person
-  breathing ranges, wall loss, and fan blade RCS (0.02 m^2 per segment
-  averaged over a turn) are assumptions with no measurement behind them.
-  The blade RCS is the weakest of these, and it sets how many fans the
-  energy detector passes.
+- Pet RCS (0.05 m^2 default, -20 to -5 dBsm overlapping) stays an
+  assumption: no measured dog or cat RCS at 60 or 77 GHz was found. The
+  nearest measurement, Wang et al., "Method for Distinguishing Humans and
+  Animals in Vital Signs Monitoring Using IR-UWB Radar", IJERPH 16(22)
+  4462, 2019, compares breathing returns at 7.3 GHz and 1 m rather than
+  RCS. Cats of 1 to 3.5 kg and rabbits returned much less than people,
+  and dogs of 10 to 22 kg sometimes more. The scene's range fits a cat
+  or small dog; a large dog would sit at its top or above it, where
+  person and pet meet even more than in the overlap band.
+- Pet and person breathing ranges, wall loss, and fan blade RCS (0.02 m^2
+  per segment averaged over a turn) are assumptions with no measurement
+  behind them. The blade RCS is the weakest of these, and it sets how
+  many fans the energy detector passes.
 
 ## Results, and the command behind each
 
@@ -256,7 +264,9 @@ Person against pet at the same RCS rests on depth and rate. In the
 shared -10 to -5 dBsm band the classifier gets about 69 % of people
 and pets right at noise 0.1, where RCS alone would give 50 %. How wide
 that band is in a real home is the scene's assumption: the person range
-has a measured source, the pet range has none.
+has a measured source, the pet range has none, and a large dog could
+return as much as a person (Wang et al. 2019, above), which no feature
+here but depth and rate would separate.
 
 Some numbers lean the scene's way. The default person is about 3 dB
 stronger than the measured average, which at noise 0.3 is worth 15 to
@@ -286,8 +296,6 @@ stays the default, and the tables above use it.
 
 ## Next steps
 
-- Find a measured RCS for cats and dogs, or say plainly that the pet
-  range stays a guess.
 - Read the breath depth so that both far pets and deep people come out
   right. The std of the phase reads pets with slips 1.3 to 1.9 times
   deep; a sine fitted at the rate (`--line-depth`) reads them right but

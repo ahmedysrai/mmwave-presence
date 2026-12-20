@@ -44,8 +44,17 @@ frequency and azimuth: -5.9 to -7.4 dBsm at 76-81 GHz and -3.6 to
 -5.2 dBsm at 23-28 GHz. At single aspects the 76-81 GHz polar plots run
 from -16 to +1 dBsm. 60 GHz sits between the two bands, so -10 to 0 dBsm
 holds the averages but leaves out the deepest aspect nulls, and
-CHEST_RCS_M2 (-3 dBsm) is about 3 dB above the averages. The pet range
-is still an assumption.
+CHEST_RCS_M2 (-3 dBsm) is about 3 dB above the averages.
+
+The pet range stays an assumption: no measured dog or cat RCS at 60 or
+77 GHz was found. The nearest measurement compares returns, not RCS:
+Wang et al., "Method for Distinguishing Humans and Animals in Vital Signs
+Monitoring Using IR-UWB Radar", IJERPH 16(22) 4462, 2019, at 7.3 GHz and
+1 m. There the energy of the breathing return was much lower for cats
+(1 to 3.5 kg) and rabbits than for people, while dogs of 10 to 22 kg
+sometimes returned more than a person. A dog that size would sit at the
+top of the -20 to -5 dBsm range or above it, so the range is kinder to
+the person than a home with a large dog.
 
 --person-rcs-db sets the one person RCS in dBsm instead of
 CHEST_RCS_M2. PERSON_RCS_MEASURED_DB is the 76-81 GHz all-pose mean from
