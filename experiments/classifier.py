@@ -35,10 +35,11 @@ plain rate was carrying: with slips the plain rate sits on the band
 floor, which the model had learnt as a sign of fan (NOTES 12-14).
 --line-depth reads the depth from a sine fitted at the plain rate
 (breath_depth_m line_hz) instead of the std of the phase (NOTES 12-18).
---compare fits the gated classifier six times on the same windows, with
-the plain rate, plain rate and slips, phase-step rate, phase-step rate
-and slips, the fitted-sine depth, and both depths (COMPARE; --rcs adds
-the RCS to each), and prints how
+--compare fits the gated classifier seven times on the same windows,
+with the plain rate, plain rate and slips, phase-step rate, phase-step
+rate and slips, the fitted-sine depth, both depths, and the depth picked
+by size (vitals.picked_depth_m, NOTES 12-21) (COMPARE; --rcs adds the
+RCS to each), and prints how
 many each gets right per scene and noise, with an exact paired test
 against plain (classify.paired_sign_test): the windows only one of the
 two gets right decide it, not the spread of each count.
@@ -138,6 +139,7 @@ from mmpresence.vitals import (
     breathing_rate_hz,
     doppler_spread_hz,
     phase_slips,
+    picked_depth_m,
 )
 
 SCENES = ["empty", "person", "pet", "fan"]
@@ -151,6 +153,7 @@ FEATURES = [
     "slips",
     "rate steps",
     "depth line",
+    "depth picked",
 ]
 # --compare: feature columns of each set, before --rcs adds column 5
 COMPARE = {
@@ -160,6 +163,7 @@ COMPARE = {
     "steps+slips": [0, 1, 2, 3, 7, 6],
     "line depth": [0, 1, 2, 8, 4],
     "both depths": [0, 1, 2, 3, 4, 8],
+    "picked depth": [0, 1, 2, 9, 4],
 }
 R_MIN_M = 0.5
 N_FRAMES = 400
@@ -216,6 +220,7 @@ def window_features(cfg, kind, noise_std, rng, breath, rcs_db, person_db=None):
         breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto", phase_steps=True)
         * 60,
         breath_depth_m(X, b, cfg, line_hz=rate_hz) * 1e3,
+        picked_depth_m(X, b, cfg, rate_hz) * 1e3,
     ]
     return energy, fired, features, true_db
 
@@ -230,7 +235,7 @@ def dataset(
     kinds=SCENES,
     person_db=None,
 ):
-    """Features (n, 9), motion energy, CFAR flag, scene label, noise and
+    """Features (n, 10), motion energy, CFAR flag, scene label, noise and
     true RCS in dBsm (nan for empty and fan) of every window."""
     x, energy, gate, y, noise, true_db = [], [], [], [], [], []
     for kind in kinds:

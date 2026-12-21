@@ -294,10 +294,20 @@ right on both scenes and fewer fans, and on the overlap scene fewer
 people as well; the slip count does not win those back. The plain rate
 stays the default, and the tables above use it.
 
+The breath depth has the same shape of result. The std of the phase
+reads far pets with slips 1.3 to 2 times deep; a sine fitted at the
+rate reads them right but reads deep people with slips at 0.7 to 0.85
+of their depth; `vitals.picked_depth_m` takes the fit below 3.5 mm and
+the std above, and reads both close: for windows with slips the median
+is 0.87 to 1.04 of the drawn depth, apart from the 13 pets at noise 1.0
+on the default scene (`breath_depth.py --trials 300 --seed-offset 777`,
+with and without `--overlap`). As a classifier feature none of the
+three is ahead of the std over all windows past the gate (NOTES.md
+2026-12-18 and 2026-12-21), so the std stays in the tables, and the
+picked depth is the one to read when the depth itself is wanted.
+
 ## Next steps
 
-- Read the breath depth so that both far pets and deep people come out
-  right. The std of the phase reads pets with slips 1.3 to 1.9 times
-  deep; a sine fitted at the rate (`--line-depth`) reads them right but
-  reads deep people with slips at 0.7 to 0.85, and the classifier ends
-  level either way (NOTES.md, 2026-12-18).
+- Try a non-linear classifier on the hardest scene (`--overlap --rcs
+  --rcs-overlap`), where the linear one fits 0.68 of its own training
+  windows, and keep it only if the paired count says so.

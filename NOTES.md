@@ -1233,3 +1233,26 @@ scene pets go up to 5 mm, and those over the split get the std's high
 reading back (pet 0.3 with slips 0.66 -> 0.56). No one split fixes both
 when the two depth ranges overlap; the split only works as well as the
 drawn ranges are apart.
+
+As a classifier feature: classifier.py has the picked depth as column
+9 and a "picked depth" COMPARE set. --trials 300, fit on offset 0,
+counted on 777, right per 300 (only plain right / only picked right, p):
+
+    --overlap --rcs --rcs-overlap   plain   line depth       picked depth
+      0.1 person                     249    263 (4/18 .00)   256 (2/9 .07)
+      0.3 pet                        108    106 (7/5 .77)    101 (10/3 .09)
+      1.0 person                      78     71 (8/1 .04)     70 (8/0 .01)
+      past gate                     1532   1545 (37/50 .20) 1530 (33/31 .90)
+
+    default scene
+      0.1 pet                        268    275 (2/9 .07)    275 (2/9 .07)
+      0.3 fan                        287    278 (11/2 .02)   279 (10/2 .04)
+      past gate                     1713   1708 (37/32 .63) 1714 (34/35 1.0)
+
+Plain and line depth columns match 12-18 exactly. The picked depth
+does no better in the classifier than the fit did: people at noise 1.0
+on the overlap scene still lose 8. Those are the 3 to 5 mm people whose
+fit lands under the split and reads short, so they look like the larger
+pets. Over everything past the gate it is level with plain on both
+scenes. The std stays the classifier's depth; picked_depth_m is the
+better reading of the depth itself (HOW_IT_WORKS limits).
