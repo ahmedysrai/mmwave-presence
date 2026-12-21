@@ -196,3 +196,25 @@ def breath_depth_m(profiles, bin_idx, cfg, lowpass_hz="auto", line_hz=None):
         return 2 * np.hypot(c[0], c[1]) * lam_m / (4 * np.pi)
     phi = phi - np.polyval(np.polyfit(k, phi, 1), k)
     return 2 * np.sqrt(2) * phi.std() * lam_m / (4 * np.pi)
+
+
+def picked_depth_m(profiles, bin_idx, cfg, line_hz, split_m=3.5e-3, lowpass_hz="auto"):
+    """Fitted-sine depth for a shallow breath, std depth for a deep one, in m.
+
+    The two depths of breath_depth_m fail on opposite ends. A slip adds a
+    2 pi step whatever the breath, which doubles the std of a 1 mm swing
+    (2.5 rad) and barely moves a 10 mm one (25 rad), so the std reads
+    shallow far pets 1.5 to 2 times deep. A deep breath turns the phase by
+    about 1 rad a frame at its fastest, and there noise makes np.unwrap
+    drop turns against the motion, which takes from the swing at the rate
+    itself; the fit reads deep people with slips at 0.7 to 0.85 of their
+    depth (NOTES 12-18). So the fit is read first, and above split_m the
+    std is returned instead. 3.5 mm sits in the middle of a flat top
+    from 3 to 4 mm on the breath_depth.py windows (NOTES 12-21).
+    """
+    if lowpass_hz == "auto":
+        lowpass_hz = auto_lowpass_hz(profiles, bin_idx, cfg.frame_period_s)
+    line = breath_depth_m(profiles, bin_idx, cfg, lowpass_hz, line_hz=line_hz)
+    if line < split_m:
+        return line
+    return breath_depth_m(profiles, bin_idx, cfg, lowpass_hz)

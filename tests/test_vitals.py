@@ -11,6 +11,7 @@ from mmpresence.vitals import (
     chest_phase_rad,
     doppler_spread_hz,
     phase_slips,
+    picked_depth_m,
 )
 
 
@@ -284,3 +285,31 @@ def test_line_depth_rides_over_2pi_slips():
     line = breath_depth_m(X, 0, cfg, lowpass_hz=None, line_hz=0.45)
     assert std > 0.0035
     assert line == pytest.approx(0.002, rel=0.1)
+
+
+def test_picked_depth_takes_the_fit_below_the_split():
+    # The 2 mm breath of the four-slip phase: the fit reads it, the std
+    # (near 4 mm) would put it over the split.
+    cfg = ChirpConfig()
+    X = four_slip_phase(cfg)
+    line = breath_depth_m(X, 0, cfg, lowpass_hz=None, line_hz=0.45)
+    est = picked_depth_m(X, 0, cfg, 0.45, lowpass_hz=None)
+    assert est == line
+    assert picked_depth_m(X, 0, cfg, 0.45, split_m=1e-3, lowpass_hz=None) > 0.0035
+
+
+def test_picked_depth_reads_deep_and_shallow_breaths_in_noise():
+    # At this noise a deep breath slips about 8 times in the window and
+    # the fit reads it near 0.77 of its depth, while the std reads a
+    # shallow one 1.25 deep; picking by size gets both within 10 %.
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    b = chest_bin(cfg, 2.5)
+    for depth_m, rate_hz, wrong in [(0.008, 0.3, "line"), (0.002, 0.45, "std")]:
+        r = breathing_range_m(t, 2.5, rate_hz, depth_m)
+        X = [chest_profiles(cfg, r, 16.0, s) for s in range(20)]
+        picked = np.median([picked_depth_m(x, b, cfg, rate_hz) for x in X])
+        line_hz = rate_hz if wrong == "line" else None
+        other = np.median([breath_depth_m(x, b, cfg, line_hz=line_hz) for x in X])
+        assert picked == pytest.approx(depth_m, rel=0.1)
+        assert abs(other / depth_m - 1) > 0.15
