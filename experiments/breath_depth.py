@@ -3,9 +3,11 @@
 Same person and pet scenes, seeds and wall as breathing_rate.py: the
 range bin beyond 0.5 m with the most motion energy after static removal
 is taken as the chest, and vitals.breath_depth_m reads the depth from
-its phase with the auto low-pass, twice: from the std of the phase, and
+its phase with the auto low-pass three ways: from the std of the phase,
 from a sine fitted at the breathing rate the same window reads
-(line_hz, rate from breathing_rate_hz with the auto cut). Only the
+(line_hz, rate from breathing_rate_hz with the auto cut), and with
+vitals.picked_depth_m, which takes the fit below 3.5 mm and the std
+above. Only the
 windows CFAR over range flags are counted, since those are the ones a
 depth would be reported for.
 
@@ -35,15 +37,20 @@ from energy_threshold import (
 from mmpresence.cfar import motion_cfar
 from mmpresence.rangeproc import range_axis_m, range_fft, remove_static
 from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
-from mmpresence.vitals import breath_depth_m, breathing_rate_hz, phase_slips
+from mmpresence.vitals import (
+    breath_depth_m,
+    breathing_rate_hz,
+    phase_slips,
+    picked_depth_m,
+)
 
 R_MIN_M = 0.5
 N_FRAMES = 400
 
 
 def trial(cfg, kind, noise_std, rng, breath, window_pfa=0.01):
-    """(drawn depth m, CFAR fired, slips, depth m from the std, depth m
-    from the fitted sine)."""
+    """(drawn depth m, CFAR fired, slips, depth m from the std, from the
+    fitted sine, picked by size)."""
     # scene_targets draws range, rate and depth first for a person or pet
     peek = np.random.default_rng()
     peek.bit_generator.state = rng.bit_generator.state
@@ -61,26 +68,23 @@ def trial(cfg, kind, noise_std, rng, breath, window_pfa=0.01):
     far = range_axis_m(cfg) >= R_MIN_M
     p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
     b = np.flatnonzero(far)[0] + np.argmax(p)
+    rate_hz = breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto")
     return (
         depth_m,
         motion_cfar(p, N_FRAMES, window_pfa).any(),
         phase_slips(X, b, cfg.frame_period_s),
         breath_depth_m(X, b, cfg),
-        breath_depth_m(
-            X,
-            b,
-            cfg,
-            line_hz=breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto"),
-        ),
+        breath_depth_m(X, b, cfg, line_hz=rate_hz),
+        picked_depth_m(X, b, cfg, rate_hz),
     )
 
 
 def summary(rows):
     if len(rows) == 0:
-        return f"{0:4d}" + "      -" * 4
-    true, _, _, std, line = rows.T
+        return f"{0:4d}" + "      -" * 6
+    true, _, _, std, line, picked = rows.T
     cells = []
-    for est in (std, line):
+    for est in (std, line, picked):
         cells += [np.median(est / true), np.mean(np.abs(est - true) <= 1e-3)]
     return f"{len(rows):4d}" + "".join(f"  {c:5.2f}" for c in cells)
 
@@ -97,8 +101,8 @@ def main():
     cfg = ChirpConfig()
     breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
     print("CFAR windows; read / drawn depth (median) and share within 1 mm")
-    print("                            std          fitted sine")
-    print("scene   noise  windows   n  ratio  <=1mm  ratio  <=1mm")
+    print("                            std          fitted sine   picked")
+    print("scene   noise  windows   n  ratio  <=1mm  ratio  <=1mm  ratio  <=1mm")
     for kind in ("person", "pet"):
         for noise_std in args.noise:
             rng = np.random.default_rng(TEST_SEED[kind] + args.seed_offset)

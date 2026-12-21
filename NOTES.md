@@ -1186,3 +1186,50 @@ read 0.7 of their depth, 7 people go the other way, and on the default
 scene fans at 0.3 lose 9 to 11. Over every window past the gate
 neither set is ahead (p 0.2 and above). The std stays the default;
 --line-depth swaps the fitted sine in.
+
+## 2026-12-21
+
+Depth for deep people with slips, where the fitted sine reads 0.7 to
+0.85 of the drawn depth (12-18). First try went at the cause: unwrap
+against a predicted phase (next = 2 phi[k-1] - phi[k-2], wrap only the
+difference from that), so a fast breath turning 1 rad a frame does not
+lose a turn to noise. breath_depth.py with it, default seeds: the fit's
+median for people with slips at noise 1.0 rose from 0.72 to 0.96, but
+the share within 1 mm fell (0.30 -> 0.21) and far pets got worse (pet
+0.1 with slips, fit within 1 mm 0.93 -> 0.53; std 1.61 -> 2.38 deep).
+The predictor carries a noisy step on to the next frame, so it slips in
+its own way. Dropped, not committed.
+
+Second try picks between the two depths. A slip adds 2 pi whatever the
+breath, which matters for a 2.5 rad pet swing and hardly for a 25 rad
+person swing, while dropped turns only come with fast deep breaths. So
+read the fit, and if it says more than some split depth use the std
+(vitals.picked_depth_m). Split chosen on default seeds, 100 windows,
+both breath sets and three noise levels, counting windows within 1 mm:
+fit alone 702, split 2.5 mm 724, 3 mm 729, 3.5 mm 730, 4 mm 731. Flat
+from 3 to 4 mm; took 3.5 mm. Offset 777, 300 windows: fit 1996, 3 mm
+2101, 3.5 mm 2099, 4 mm 2089.
+
+breath_depth.py now has a picked column. Offset 777, 300 windows, read
+/ drawn (median) and within 1 mm:
+
+    default scene             std          fitted sine   picked
+      person 0.3  all (299)   0.99  0.91   1.00  0.78   0.99  0.88
+      person 0.3  slips (114) 0.98  0.75   0.84  0.42   0.95  0.69
+      person 1.0  slips (96)  0.97  0.69   0.74  0.32   0.94  0.64
+      pet    0.1  slips (52)  1.84  0.27   0.93  0.77   0.93  0.77
+      pet    0.3  slips (44)  1.99  0.23   0.96  0.70   0.96  0.68
+
+    --overlap
+      person 0.3  slips (145) 0.98  0.66   0.78  0.39   0.94  0.63
+      person 1.0  slips (104) 0.99  0.50   0.70  0.34   0.94  0.45
+      pet    0.1  slips (81)  1.32  0.51   0.85  0.74   0.87  0.72
+      pet    0.3  slips (73)  1.31  0.42   0.85  0.66   0.91  0.56
+
+Picked reads like the fit for pets and close to the std for people,
+a little under it: a 4 mm person whose fit reads 0.72 of it lands at
+2.9 mm, under the split, and keeps the short reading. On the overlap
+scene pets go up to 5 mm, and those over the split get the std's high
+reading back (pet 0.3 with slips 0.66 -> 0.56). No one split fixes both
+when the two depth ranges overlap; the split only works as well as the
+drawn ranges are apart.
