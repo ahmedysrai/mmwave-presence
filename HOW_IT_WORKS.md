@@ -80,9 +80,11 @@ level.
 **Low-pass before unwrapping.** Unwrapping assumes the phase moves less
 than $\pi$ between frames; a deep breath turns about 1.1 rad per frame,
 so noise can push a step over and slip the phase by $2\pi$. Filtering
-the bin first stops most slips. The cut is set per window at 1.5 times
-the bin's Doppler spread, clipped to 1.5 to 4 Hz, because a pet does
-better with a narrow cut and a deep human breath needs a wide one.
+the bin first makes that rarer: at noise 1.0 the rate is within 1 breath
+a minute for 82 % of the people CFAR flags, against 53 % unfiltered. The
+cut is set per window at 1.5 times the bin's Doppler spread, clipped to
+1.5 to 4 Hz, because a pet does better with a narrow cut and a deep
+human breath needs a wide one.
 
 **A softmax behind the gate, not a four-class model.** A softmax over
 empty, person, pet and fan balances the classes and nothing else, so it
@@ -96,7 +98,9 @@ power by 21 dB over 1.5 to 5 m, which hides the 10 dB between the
 default person and pet. Scaling the strongest moving bin's power above
 the median back by $R^4$ and the wall loss gives an RCS estimate.
 It reads about 1 dB low, from the power breathing leaves at zero
-Doppler ($J_0^2$ of the phase swing) and the Hann scalloping loss.
+Doppler ($J_0^2$ of the phase swing) and the Hann scalloping loss. The
+wall loss is taken as known; a wrong value shifts every estimate by the
+same number of dB.
 
 ## What is simulated, and where it flatters the method
 
@@ -168,7 +172,7 @@ level is the standard deviation of the white noise on each IF sample;
 its scale is arbitrary, so read 0.1, 0.3, 1.0 and 3.0 as easy, harder,
 hard and near the edge rather than as a distance or a wall. A person at
 noise 1.0 is seen when nearer than about 2.5 m and lost beyond 3.5 m
-(NOTES.md, 2026-11-19). Every table below was rerun on 2026-12-10 and
+(NOTES.md, 2026-11-19). Every table below was rerun on 2026-12-22 and
 matches NOTES.md. The classifier tables are counted on windows from
 seed offset 777, which none of its weights were fitted on; the
 detection and breathing numbers use the default seeds, with each
@@ -184,7 +188,8 @@ fans. `python experiments/energy_threshold.py` (default seeds, about
 
 Against fans, the low-band score with `--pool 8` and its threshold at the 99th
 percentile of 1000 empty rooms passes no fan at any noise level and
-keeps 100 people at 0.1 and 49 at 1.0 (energy: 51).
+keeps 100 people at 0.1 and 49 at 1.0 (energy: 51). It fires on 2 of the
+100 empty test rooms, where 1 is expected.
 `python experiments/low_band.py --empty 1000 --quantile 0.99 --pool 8`
 (about 2 min). The figure in the README, `figures/fan_spectrum.png`,
 comes from `python experiments/fan_spectrum.py`.
@@ -204,12 +209,12 @@ The classifier, gated by CFAR, on the default scene:
 | 0.3   | 99          | 96           | 35         | 92         |
 | 1.0   | 99          | 45           | 2          | 16         |
 
-`python experiments/classifier.py` (about 2 min). At 0.3 and 1.0 most
-pets and fans are missed by CFAR and come out as empty (59 and 93
-pets), which is a detection limit, not a naming one. The energy
-baseline on the same windows calls every pet and fan it sees present.
-On this scene person and pet breathing do not overlap, so the person
-and pet columns are kinder than they should be.
+`python experiments/classifier.py` (about 2 min). Most of the misses are
+CFAR's, and come out as empty: 59 pets at 0.3, and 93 pets, 84 fans and
+44 people at 1.0. Every fan at 0.3 is detected. The energy baseline on
+the same windows calls every pet and fan it sees present. On this scene
+person and pet breathing do not overlap, so the person and pet columns
+are kinder than they should be.
 
 The table to quote for person against pet is the hardest scene, where
 breathing and RCS both overlap:
@@ -261,12 +266,13 @@ classifier cannot get them back; only more signal can (more chirps per
 frame, more receive channels, a longer window).
 
 Person against pet at the same RCS rests on depth and rate. In the
-shared -10 to -5 dBsm band the classifier gets about 69 % of people
-and pets right at noise 0.1, where RCS alone would give 50 %. How wide
-that band is in a real home is the scene's assumption: the person range
-has a measured source, the pet range has none, and a large dog could
-return as much as a person (Wang et al. 2019, above), which no feature
-here but depth and rate would separate.
+shared -10 to -5 dBsm band the classifier gets 39 of 58 people and 25 of
+35 pets right at noise 0.1, a mean of 69 %. Inside the band the RCS says
+nothing about which of the two it is, so on RCS alone that mean would be
+50 %. How wide that band is in a real home is the scene's assumption:
+the person range has a measured source, the pet range has none, and a
+large dog could return as much as a person (Wang et al. 2019, above),
+which no feature here but depth and rate would separate.
 
 Some numbers lean the scene's way. The default person is about 3 dB
 stronger than the measured average, which at noise 0.3 is worth 15 to
@@ -295,16 +301,17 @@ people as well; the slip count does not win those back. The plain rate
 stays the default, and the tables above use it.
 
 The breath depth has the same shape of result. The std of the phase
-reads far pets with slips 1.3 to 2 times deep; a sine fitted at the
-rate reads them right but reads deep people with slips at 0.7 to 0.85
-of their depth; `vitals.picked_depth_m` takes the fit below 3.5 mm and
-the std above, and reads both close: for windows with slips the median
-is 0.87 to 1.04 of the drawn depth, apart from the 13 pets at noise 1.0
-on the default scene (`breath_depth.py --trials 300 --seed-offset 777`,
-with and without `--overlap`). As a classifier feature none of the
-three is ahead of the std over all windows past the gate (NOTES.md
-2026-12-18 and 2026-12-21), so the std stays in the tables, and the
-picked depth is the one to read when the depth itself is wanted.
+reads far pets with slips 1.3 to 2.6 times deep; a sine fitted at the
+rate reads them right but reads deep people with slips at 0.7 to 0.85 of
+their depth; `vitals.picked_depth_m` takes the fit below 3.5 mm and the
+std above, and reads both close: for windows with slips the median
+reading is 0.87 to 1.04 of the drawn depth, apart from the 13 pets at
+noise 1.0 on the default scene (`breath_depth.py --trials 300
+--seed-offset 777`, with and without `--overlap`). As a classifier
+feature none of the three is ahead of the std over all windows past the
+gate (NOTES.md 2026-12-18 and 2026-12-21), so the std stays in the
+tables, and the picked depth is the one to read when the depth itself is
+wanted.
 
 ## Next steps
 
