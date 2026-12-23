@@ -3,6 +3,7 @@ import pytest
 
 from mmpresence.classify import (
     confusion_matrix,
+    fit_kernel_softmax,
     fit_softmax,
     paired_sign_test,
     rate_interval,
@@ -86,6 +87,42 @@ def test_fit_lands_where_the_stated_objective_is_flat():
 
     w_fit = fit_softmax(x, y, l2=l2).weights.ravel()
     assert np.abs(grad(w_fit)).max() < 1e-4
+
+
+def disc_and_ring(rng, n):
+    # class 1 surrounds class 0, so no flat border splits them
+    y = rng.integers(0, 2, n)
+    r = np.where(y == 0, rng.uniform(0, 1, n), rng.uniform(1.5, 2.5, n))
+    angle = rng.uniform(0, 2 * np.pi, n)
+    return np.column_stack([r * np.cos(angle), 100 * r * np.sin(angle)]), y
+
+
+def test_kernel_softmax_splits_a_ring_the_linear_one_cannot():
+    rng = np.random.default_rng(6)
+    x, y = disc_and_ring(rng, 300)
+    x_new, y_new = disc_and_ring(rng, 1000)
+    assert (fit_softmax(x, y).predict(x_new) == y_new).mean() < 0.7
+    assert (fit_kernel_softmax(x, y).predict(x_new) == y_new).mean() > 0.98
+
+
+def test_kernel_softmax_lands_where_its_objective_is_flat():
+    # for f = K a + b the gradient in f's own space is
+    # (p - onehot) / n + 2 l2 a, and the bias takes the column sums of p
+    rng = np.random.default_rng(7)
+    x, y = blobs(rng, 60)
+    l2 = 0.01
+    model = fit_kernel_softmax(x, y, l2=l2, width=0.5)
+    s = model.scores(x)
+    p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
+    miss = (p - np.eye(3)[y]) / 60
+    assert np.abs(miss + 2 * l2 * model.coef).max() < 1e-4
+    assert np.abs(miss.sum(0)).max() < 1e-4
+
+
+def test_kernel_softmax_far_from_every_window_falls_back_to_the_bias():
+    rng = np.random.default_rng(8)
+    model = fit_kernel_softmax(*blobs(rng))
+    assert model.scores([[1e3, 1e3, 0.0]])[0] == pytest.approx(model.bias)
 
 
 def test_confusion_matrix_counts_true_rows_against_predicted_columns():

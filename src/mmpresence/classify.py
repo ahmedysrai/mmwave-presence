@@ -9,6 +9,9 @@ feature moves a class score.
 Features are standardised with the training mean and std, so the penalty
 treats a feature in Hz and one in log energy alike. A feature that is
 constant over the training set gets std 1 instead of 0.
+
+fit_kernel_softmax is the same model on a Gaussian kernel, for class
+borders that are not flat. It has no weights to read.
 """
 
 from dataclasses import dataclass
@@ -37,6 +40,39 @@ class Softmax:
         return np.argmax(self.scores(x), axis=1)
 
 
+def _sq_dist(a, b):
+    """Squared distance from every row of a to every row of b."""
+    d2 = np.sum(a**2, axis=1)[:, None] + np.sum(b**2, axis=1) - 2 * a @ b.T
+    return np.maximum(d2, 0.0)
+
+
+@dataclass
+class KernelSoftmax:
+    mean: np.ndarray
+    std: np.ndarray
+    centres: np.ndarray  # the training windows, standardised
+    width: float
+    coef: np.ndarray  # (n_centres, n_classes)
+    bias: np.ndarray
+
+    def scores(self, x):
+        z = (np.asarray(x, dtype=float) - self.mean) / self.std
+        gram = np.exp(-_sq_dist(z, self.centres) / (2 * self.width**2))
+        return gram @ self.coef + self.bias
+
+    def predict(self, x):
+        return np.argmax(self.scores(x), axis=1)
+
+
+def _standardise(x):
+    """Mean and std of each column, std 1 where a column is constant."""
+    if not np.isfinite(x).all():
+        raise ValueError("features must be finite")
+    std = x.std(axis=0)
+    std[std == 0] = 1.0
+    return x.mean(axis=0), std
+
+
 def fit_softmax(x, y, n_classes=None, l2=1e-2):
     """Fit Softmax to features x (n, d) and integer labels y (n,).
 
@@ -46,14 +82,38 @@ def fit_softmax(x, y, n_classes=None, l2=1e-2):
     """
     x = np.asarray(x, dtype=float)
     y = np.asarray(y)
-    if not np.isfinite(x).all():
-        raise ValueError("features must be finite")
-    n, d = x.shape
     k = int(y.max()) + 1 if n_classes is None else n_classes
-    mean = x.mean(axis=0)
-    std = x.std(axis=0)
-    std[std == 0] = 1.0
-    z = np.hstack([(x - mean) / std, np.ones((n, 1))])
+    mean, std = _standardise(x)
+    return Softmax(mean, std, _fit_weights((x - mean) / std, y, k, l2))
+
+
+def fit_kernel_softmax(x, y, n_classes=None, l2=1e-5, width=2.0):
+    """Fit KernelSoftmax: softmax regression with a Gaussian kernel.
+
+    width is the kernel's std in standard deviations of the features. The
+    class scores are f = K a + b with K the kernel between windows, and
+    the penalty is l2 * a' K a, the squared norm of f in the kernel's
+    space. With K = U diag(v) U' that is the linear problem on the columns
+    of U sqrt(v), so the same solver fits both. Directions with v under
+    1e-8 of the largest are dropped as rounding noise.
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y)
+    k = int(y.max()) + 1 if n_classes is None else n_classes
+    mean, std = _standardise(x)
+    centres = (x - mean) / std
+    v, u = np.linalg.eigh(np.exp(-_sq_dist(centres, centres) / (2 * width**2)))
+    keep = v > 1e-8 * v[-1]
+    u, root = u[:, keep], np.sqrt(v[keep])
+    w = _fit_weights(u * root, y, k, l2)
+    return KernelSoftmax(mean, std, centres, width, (u / root) @ w[:-1], w[-1])
+
+
+def _fit_weights(z, y, k, l2):
+    """Minimise fit_softmax's objective over the rows of z as they are.
+    Returns (n_features + 1, k), the last row the bias."""
+    n, d = z.shape
+    z = np.hstack([z, np.ones((n, 1))])
     onehot = np.eye(k)[y]
     mask = np.ones((d + 1, k))
     mask[-1] = 0.0  # no penalty on the bias
@@ -68,7 +128,7 @@ def fit_softmax(x, y, n_classes=None, l2=1e-2):
         return loss, grad.ravel()
 
     res = minimize(loss_grad, np.zeros((d + 1) * k), jac=True, method="L-BFGS-B")
-    return Softmax(mean, std, res.x.reshape(d + 1, k))
+    return res.x.reshape(d + 1, k)
 
 
 def confusion_matrix(y_true, y_pred, n_classes):
