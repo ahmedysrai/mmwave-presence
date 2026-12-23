@@ -1256,3 +1256,71 @@ fit lands under the split and reads short, so they look like the larger
 pets. Over everything past the gate it is level with plain on both
 scenes. The std stays the classifier's depth; picked_depth_m is the
 better reading of the depth itself (HOW_IT_WORKS limits).
+
+## 2026-12-23
+
+A non-linear classifier: the same softmax on a Gaussian kernel
+(classify.fit_kernel_softmax), behind the same CFAR gate and on the same
+six features. classifier.py has `--kernel`, and `--compare models`
+counts it against the linear one on the same windows.
+
+First, 0.68 of the fit windows right on the hardest scene is not mostly
+the linear model's doing. CFAR misses count in that number, and a
+perfect classifier behind the gate would get 0.75 there. Of the windows
+past the gate the linear model gets 0.86 right.
+
+Width and penalty by 5-fold cross-validation on the flagged fit windows
+(seed offset 0, 300 windows, scratch), share right on --overlap --rcs
+--rcs-overlap / default scene:
+
+    linear, l2 1e-2 (as used)   0.854 / 0.928
+    linear, l2 1e-4             0.874 / 0.949
+    kernel, width 1, l2 1e-5    0.913 / 0.972
+    kernel, width 2, l2 1e-5    0.913 / 0.971
+    kernel, width 4, l2 1e-5    0.909 / 0.970
+    kernel, width 8, l2 1e-5    0.899 / 0.958
+
+Took width 2 and 1e-5 for both; 1e-6 is level or slightly worse. The
+linear penalty was heavier than it should be, so it gets its own column.
+
+--compare models --trials 300, counted on offset 777, right per 300 (only
+plain right / only this one right, p):
+
+    --overlap --rcs --rcs-overlap  plain  l2 / 100          kernel
+      0.1 person                    249    248 (3/2 1.0)     275 (2/28 .00)
+      0.1 pet                       242    250 (0/8 .01)     253 (3/14 .01)
+      0.1 fan                       297    299 (0/2 .50)     299 (0/2 .50)
+      0.3 person                    210    216 (5/11 .21)    232 (3/25 .00)
+      0.3 pet                       108    115 (0/7 .02)     116 (4/12 .08)
+      0.3 fan                       290    291 (1/2 1.0)     298 (0/8 .01)
+      1.0 person                     78     76 (4/2 .69)      87 (5/14 .06)
+      1.0 pet                        25     24 (1/0 1.0)      25 (1/1 1.0)
+      1.0 fan                        33     32 (2/1 1.0)      33 (2/2 1.0)
+      past gate (1771)             1532   1551 (16/35 .01)  1618 (20/106 .00)
+
+    default scene
+      past gate (1842)             1713   1755 (8/50 .00)   1783 (11/81 .00)
+
+On the default scene no row is significantly worse with the kernel; the
+lowest is fans at 1.0, 35 -> 32 (3/0, p 0.25). The lighter penalty is
+about a fifth of the gain on the hardest scene and more than half of it
+on the default one.
+
+Where it comes from (scratch): of the people past the gate on the hardest
+scene, the linear model reads 86 as fan and the kernel 43. The 47 it
+wins back from fan are mostly weak returns: median low-band score 7 dB
+and spread 5 Hz, against 17 dB and 3 Hz for the people both get right.
+Squares and pairwise products in the linear model get most of the way
+too (1583, and 1601 with l2 1e-4). On 2026-12-03 products did nothing,
+but that was four classes with the empty room inside and no gate.
+
+Both sets come from one simulator, so a flexible model could be learning
+the edges of the drawn ranges. Fitting on one scene and counting on the
+other (RCS included, 300 windows, scratch) moves those edges, and the
+kernel stays ahead: hardest to default 1797 -> 1821 of 1842, default to
+hardest 1449 -> 1500 of 1771. Real rooms are a larger step than that.
+
+The default is still the linear model, and the tables and figures are
+its own. With 100 windows, `--kernel` on the hardest scene gives people /
+pets / fans right 94/86/98 at 0.1, 72/43/99 at 0.3 and 30/11/15 at 1.0,
+from 79/82/98, 65/35/94 and 25/11/16.

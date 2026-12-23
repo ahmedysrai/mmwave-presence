@@ -43,6 +43,11 @@ RCS to each), and prints how
 many each gets right per scene and noise, with an exact paired test
 against plain (classify.paired_sign_test): the windows only one of the
 two gets right decide it, not the spread of each count.
+--kernel swaps the softmax for one on a Gaussian kernel
+(classify.fit_kernel_softmax, NOTES 12-23). --compare models counts it
+the same paired way on the plain features, next to the linear softmax
+with a hundredth of the penalty, which shows how much of the gain is
+only the penalty.
 
 In an empty room the last three are read off whatever noise bin is
 strongest; they are numbers like any other, and the classifier learns
@@ -87,6 +92,8 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare
     python experiments/classifier.py --overlap --rcs --rcs-overlap --line-depth
     python experiments/classifier.py --compare --trials 300  # about 6 min
+    python experiments/classifier.py --overlap --rcs --rcs-overlap --kernel
+    python experiments/classifier.py --overlap --rcs --rcs-overlap --compare models
 
 --empty N draws N empty windows per noise level from the counted seed
 and prints how many raise an alarm, with a 95 % Clopper-Pearson
@@ -121,6 +128,7 @@ from energy_threshold import (
 from mmpresence.cfar import motion_cfar
 from mmpresence.classify import (
     confusion_matrix,
+    fit_kernel_softmax,
     fit_softmax,
     paired_sign_test,
     rate_interval,
@@ -165,6 +173,7 @@ COMPARE = {
     "both depths": [0, 1, 2, 3, 4, 8],
     "picked depth": [0, 1, 2, 9, 4],
 }
+KERNEL_L2 = 1e-5  # with width 2, by cross-validation on the fit seeds
 R_MIN_M = 0.5
 N_FRAMES = 400
 POOL_BINS = 8
@@ -320,25 +329,35 @@ def print_empty(args, cfg, breath, rcs_db, model, cols, e_fit, y_fit, n_fit):
 
 
 def compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new):
-    """Fit the gated classifier on each COMPARE feature set and count
-    them on the same windows. Each set's right count per scene and noise,
-    and against plain: windows only plain got right, only the set got
-    right, and the exact two-sided p of that split (paired_sign_test).
-    The CFAR gate is the same for every set, so empty rows and gate
-    losses match and the differences are all in the softmax."""
+    """Fit the gated classifier on each COMPARE feature set, or each of
+    three models on the plain set, and count them on the same windows.
+    Each one's right count per scene and noise, and against plain: windows
+    only plain got right, only the other got right, and the exact
+    two-sided p of that split (paired_sign_test). The CFAR gate is the
+    same for all, so empty rows and gate losses match and the differences
+    are all in the softmax."""
+    if args.compare == "models":
+        plain = COMPARE["plain"]
+        fits = {
+            "plain": (plain, fit_softmax, args.l2),
+            "l2 / 100": (plain, fit_softmax, args.l2 / 100),
+            "kernel": (plain, fit_kernel_softmax, KERNEL_L2),
+        }
+    else:
+        fits = {name: (cols, fit_softmax, args.l2) for name, cols in COMPARE.items()}
     rights = {}
     sel = g_fit & (y_fit > 0)
-    for name, cols in COMPARE.items():
+    for name, (cols, fit, l2) in fits.items():
         cols = cols + [5] * args.rcs
-        model = fit_softmax(x_fit[sel][:, cols], y_fit[sel] - 1, 3, args.l2)
+        model = fit(x_fit[sel][:, cols], y_fit[sel] - 1, 3, l2)
         pred = np.where(g_new, model.predict(x_new[:, cols]) + 1, 0)
         rights[name] = pred == y_new
-    others = list(COMPARE)[1:]
+    others = list(fits)[1:]
     print(
         f"right per {args.trials} windows, seed offset {args.seed_offset}; "
-        "vs plain: only plain right / only this set right, p"
+        "vs plain: only plain right / only this one right, p"
     )
-    print("  noise  scene " + "".join(f"{n:>22s}" for n in COMPARE))
+    print("  noise  scene " + "".join(f"{n:>22s}" for n in fits))
     for noise_std in args.noise:
         for label in (1, 2, 3):
             s = (n_new == noise_std) & (y_new == label)
@@ -366,7 +385,7 @@ def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
 
 def fig_name(args, stem):
     """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate][_phase-steps]
-    [_slips][_line-depth][_person-rcs-db<dB>].png"""
+    [_slips][_line-depth][_kernel][_person-rcs-db<dB>].png"""
     flags = [
         ("overlap", args.overlap),
         ("rcs", args.rcs),
@@ -375,6 +394,7 @@ def fig_name(args, stem):
         ("phase-steps", args.phase_steps),
         ("slips", args.slips),
         ("line-depth", args.line_depth),
+        ("kernel", args.kernel),
     ]
     parts = [stem] + [f for f, on in flags if on]
     if args.person_rcs_db is not None:
@@ -502,15 +522,23 @@ def main():
         help="write the classifier confusion matrices to figures/",
     )
     ap.add_argument(
-        "--compare",
+        "--kernel",
         action="store_true",
-        help="fit each COMPARE feature set on the same windows, paired counts",
+        help="softmax on a Gaussian kernel instead of the linear one",
+    )
+    ap.add_argument(
+        "--compare",
+        nargs="?",
+        const="features",
+        choices=["features", "models"],
+        help="fit each COMPARE feature set, or the linear and kernel models, "
+        "on the same windows, paired counts",
     )
     args = ap.parse_args()
     if args.compare and (
-        args.phase_steps or args.slips or args.line_depth or args.no_gate
+        args.phase_steps or args.slips or args.line_depth or args.no_gate or args.kernel
     ):
-        ap.error("--compare fits every rate, slip and depth set itself, gated")
+        ap.error("--compare picks the features and model itself, gated")
     if args.rcs_overlap and args.person_rcs_db is not None:
         ap.error("--rcs-overlap draws the person RCS; drop --person-rcs-db")
     cfg = ChirpConfig()
@@ -542,23 +570,27 @@ def main():
     depth = 8 if args.line_depth else 3
     cols = [0, 1, 2, depth, rate] + [5] * args.rcs + [6] * args.slips
     x_fit, x_new = x_fit[:, cols], x_new[:, cols]
+    fit, l2 = (fit_kernel_softmax, KERNEL_L2) if args.kernel else (fit_softmax, args.l2)
     if args.no_gate:
         classes = SCENES
-        model = fit_softmax(x_fit, y_fit, len(SCENES), args.l2)
+        model = fit(x_fit, y_fit, len(SCENES), l2)
         pred = model.predict(x_new)
         fit_pred = model.predict(x_fit)
     else:
         # person, pet and fan windows that CFAR flags; labels 1-3 become 0-2
         classes = SCENES[1:]
         sel = g_fit & (y_fit > 0)
-        model = fit_softmax(x_fit[sel], y_fit[sel] - 1, len(classes), args.l2)
+        model = fit(x_fit[sel], y_fit[sel] - 1, len(classes), l2)
         pred = np.where(g_new, model.predict(x_new) + 1, 0)
         fit_pred = np.where(g_fit, model.predict(x_fit) + 1, 0)
 
-    print(f"weights on standardised features (l2 {args.l2})")
-    print("            " + "".join(f"{s:>8s}" for s in classes))
-    for name, w in zip([FEATURES[c] for c in cols] + ["bias"], model.weights):
-        print(f"  {name:10s}" + "".join(f"{v:8.2f}" for v in w))
+    if args.kernel:
+        print(f"kernel softmax (width {model.width:g}, l2 {l2})")
+    else:
+        print(f"weights on standardised features (l2 {l2})")
+        print("            " + "".join(f"{s:>8s}" for s in classes))
+        for name, w in zip([FEATURES[c] for c in cols] + ["bias"], model.weights):
+            print(f"  {name:10s}" + "".join(f"{v:8.2f}" for v in w))
     print(f"fit-set accuracy {np.mean(fit_pred == y_fit):.2f}")
 
     matrices = []

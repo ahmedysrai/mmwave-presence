@@ -282,10 +282,16 @@ movement. The radar has one receive channel and no angle, so two
 targets at the same range would merge into one bin, and every window
 holds at most one target anyway.
 
-The classifier is linear (softmax over six standardised features) and
-fits 0.68 of its own training windows on the hardest scene. Products of
-the features did not help on the 2026-12-03 scene; a non-linear model
-has not been tried.
+The classifier in the tables is linear (softmax over five or six
+standardised features), and that costs it. A softmax on a Gaussian
+kernel (`classify.fit_kernel_softmax`), fitted on the same windows, gets
+1618 of the 1771 windows past the gate right on the hardest scene, where
+the linear one gets 1532; at noise 0.1 that is 275 people in 300 instead
+of 249. Most of the difference is weak people the linear model calls
+fans. `python experiments/classifier.py --overlap --rcs --rcs-overlap
+--compare models --trials 300` (about 6 min). The kernel has no weights
+to read, and it was fitted and counted on the same simulator, which
+suits a flexible model more than a simple one (NOTES.md 2026-12-23).
 
 The empty-room false alarm rate, 0.59 to 1.31 % on 3000 windows,
 holds for this scene's room: a static wall and white noise. Anything
@@ -315,6 +321,5 @@ wanted.
 
 ## Next steps
 
-- Try a non-linear classifier on the hardest scene (`--overlap --rcs
-  --rcs-overlap`), where the linear one fits 0.68 of its own training
-  windows, and keep it only if the paired count says so.
+- Make the kernel softmax (`--kernel`) the default and redo the tables
+  and figures with it.
