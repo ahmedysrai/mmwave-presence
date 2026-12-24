@@ -1324,3 +1324,30 @@ The default is still the linear model, and the tables and figures are
 its own. With 100 windows, `--kernel` on the hardest scene gives people /
 pets / fans right 94/86/98 at 0.1, 72/43/99 at 0.3 and 30/11/15 at 1.0,
 from 79/82/98, 65/35/94 and 25/11/16.
+
+## 2026-12-24
+
+The kernel softmax is now the default in classifier.py; `--linear` is
+the old model, and its output on 20 windows matches the old default.
+Right per 100 on offset 777, linear -> kernel:
+
+                                    0.1                 0.3                 1.0
+    default           person     98 -> 100           96 -> 99            45 -> 50
+                      pet        86 -> 94            35 -> 37             2 -> 4
+                      fan        98 -> 100           92 -> 98            16 -> 15
+    --overlap --rcs   person     79 -> 94            65 -> 72            25 -> 30
+    --rcs-overlap     pet        82 -> 86            35 -> 43            11 -> 11
+                      fan        98 -> 98            94 -> 99            16 -> 15
+
+In the shared -10 to -5 dBsm band at 0.1: people 39 -> 52 of 58, pets
+25 -> 28 of 35. One pet at -15 to -10 dBsm now reads as a person, so
+"every mix-up is in the shared band" no longer holds (12 of 13 are).
+
+--empty 3000: 27 alarms at each noise level as before, since the gate
+sets them. The names moved: 2 of the 27 are now person, where the
+linear model had none. Probably the price of calling fewer weak people
+fans: a flagged noise window looks like a weak person too.
+
+--person-rcs-db -6.6 at noise 0.3: people 88 on the default scene and 84
+with --overlap --rcs (81 and 78 with the linear model), against 99 and
+100 at -3 dBsm.

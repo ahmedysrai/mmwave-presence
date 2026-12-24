@@ -32,7 +32,8 @@ One window is 20 s of chirps at 20 Hz (400 chirps, one per frame).
    over range, and optionally a range-compensated strength
    (`rangeproc.moving_rcs`).
 6. Decision: a window CFAR does not flag is empty. A flagged window goes
-   to a softmax over person, pet and fan (`classify.fit_softmax`).
+   to a softmax on a Gaussian kernel over person, pet and fan
+   (`classify.fit_kernel_softmax`).
 
 The baseline kept next to it is the crude detector from the first day:
 the largest motion energy over range against a fixed threshold, the
@@ -92,6 +93,18 @@ cannot promise a false alarm rate for empty rooms. CFAR can. The
 classifier only has to name what CFAR finds, and its features are
 chosen so that they do not scale with the noise level, so one model
 serves every noise level without being told which one it is on.
+
+**A kernel, not a weight per feature.** A linear softmax gives each
+feature one weight, whatever the others say. A weak person has a low
+low-band score and a wide spread, which is also what a fan looks like,
+and the linear model calls many of them fans. With a Gaussian kernel the
+scores depend on how near a window lies to each fitted one in all the
+features together, so depth and rate can count differently for weak
+returns. It is fitted by the same solver, with a width of 2 standard
+deviations and a penalty picked by cross-validation on the fit windows
+(NOTES.md, 2026-12-23). What it costs is the table of weights: there is
+nothing in the fitted model to read. `--linear` brings the linear one
+back.
 
 **RCS from range-compensated power.** Range alone spreads the received
 power by 21 dB over 1.5 to 5 m, which hides the 10 dB between the
@@ -172,8 +185,9 @@ level is the standard deviation of the white noise on each IF sample;
 its scale is arbitrary, so read 0.1, 0.3, 1.0 and 3.0 as easy, harder,
 hard and near the edge rather than as a distance or a wall. A person at
 noise 1.0 is seen when nearer than about 2.5 m and lost beyond 3.5 m
-(NOTES.md, 2026-11-19). Every table below was rerun on 2026-12-22 and
-matches NOTES.md. The classifier tables are counted on windows from
+(NOTES.md, 2026-11-19). The classifier tables below were rerun on
+2026-12-24, when the kernel became the default, and the rest on
+2026-12-22. The classifier tables are counted on windows from
 seed offset 777, which none of its weights were fitted on; the
 detection and breathing numbers use the default seeds, with each
 threshold set on a validation seed and counted on a separate test seed.
@@ -205,9 +219,9 @@ The classifier, gated by CFAR, on the default scene:
 
 | noise | empty right | people right | pets right | fans right |
 |------:|------------:|-------------:|-----------:|-----------:|
-| 0.1   | 99          | 98           | 86         | 98         |
-| 0.3   | 99          | 96           | 35         | 92         |
-| 1.0   | 99          | 45           | 2          | 16         |
+| 0.1   | 99          | 100          | 94         | 100        |
+| 0.3   | 99          | 99           | 37         | 98         |
+| 1.0   | 99          | 50           | 4          | 15         |
 
 `python experiments/classifier.py` (about 2 min). Most of the misses are
 CFAR's, and come out as empty: 59 pets at 0.3, and 93 pets, 84 fans and
@@ -221,15 +235,15 @@ breathing and RCS both overlap:
 
 | noise | people right | read as pet | pets right | read as person | fans right |
 |------:|-------------:|------------:|-----------:|---------------:|-----------:|
-| 0.1   | 79           | 16          | 82         | 10             | 98         |
-| 0.3   | 65           | 8           | 35         | 10             | 94         |
-| 1.0   | 25           | 2           | 11         | 0              | 16         |
+| 0.1   | 94           | 5           | 86         | 8              | 98         |
+| 0.3   | 72           | 5           | 43         | 8              | 99         |
+| 1.0   | 30           | 2           | 11         | 2              | 15         |
 
 `python experiments/classifier.py --overlap --rcs --rcs-overlap`
 (about 2 min). Adding `--by-rcs` splits the person and pet rows by
 the RCS each window was given: at 0.1 every person read as a pet and
-every pet read as a person was drawn in the -10 to -5 dBsm band the
-two ranges share. Outside that band 40 of 42 people and 57 of 65 pets
+7 of the 8 pets read as a person were drawn in the -10 to -5 dBsm band
+the two ranges share. Outside that band all 42 people and 58 of 65 pets
 are right. With `--plot` as well, the script draws the matrices to
 `figures/confusion_overlap_rcs_rcs-overlap.png` and the split by RCS to
 `figures/by_rcs_overlap_rcs_rcs-overlap.png`; `--plot` alone on the
@@ -239,19 +253,21 @@ On 3000 empty windows per noise level the gated classifier raises 27
 alarms: 0.90 %, with a 95 % interval of 0.59 to 1.31 %, against the
 1 % CFAR design. The count is the same at every noise level, window
 for window, since the empty scene draws the same noise scaled and CFAR
-does not depend on scale. 26 of the 27 are named fan and one pet, so
-an empty room almost never reads as a person here. The baseline's
+does not depend on scale. At every level 2 of the 27 are named person
+and the rest fan, apart from 2 named pet at noise 0.1, so an empty room
+reads as a person in 2 of 3000 windows. The linear model named none of
+them person. The baseline's
 energy threshold, the largest of 100 empty windows on the fit seeds,
 passes 76 of the same 3000 (2.5 %): a maximum of 100 draws is a noisy
 place to set a threshold.
 `python experiments/classifier.py --empty 3000` (about 6 min).
 
 With the person at the measured -6.6 dBsm instead of -3, noise 0.1 is
-unchanged (98 people right on the default scene, 94 against 99 with
-`--overlap --rcs`), but at noise 0.3 the person row drops from 96 to 81
-and from 97 to 78: about half the people lost fail the CFAR gate, and
-the rest are named fan or, on the default scene, pet (2 to 6). The energy threshold sees 34 people at noise
-1.0 instead of 51. `python experiments/energy_threshold.py
+unchanged (100 people right on the default scene, 99 against 100 with
+`--overlap --rcs`), but at noise 0.3 the person row drops from 99 to 88
+and from 100 to 84. Most of the people lost fail the CFAR gate (8 of 11
+and 10 of 16) and the rest are named fan. The energy threshold sees 34
+people at noise 1.0 instead of 51. `python experiments/energy_threshold.py
 --person-rcs-db -6.6` and `python experiments/classifier.py
 --person-rcs-db -6.6` (with `--overlap --rcs` for the second table).
 The `--rcs-overlap` tables already draw the person from -10 to 0 dBsm
@@ -266,8 +282,8 @@ classifier cannot get them back; only more signal can (more chirps per
 frame, more receive channels, a longer window).
 
 Person against pet at the same RCS rests on depth and rate. In the
-shared -10 to -5 dBsm band the classifier gets 39 of 58 people and 25 of
-35 pets right at noise 0.1, a mean of 69 %. Inside the band the RCS says
+shared -10 to -5 dBsm band the classifier gets 52 of 58 people and 28 of
+35 pets right at noise 0.1, a mean of 85 %. Inside the band the RCS says
 nothing about which of the two it is, so on RCS alone that mean would be
 50 %. How wide that band is in a real home is the scene's assumption:
 the person range has a measured source, the pet range has none, and a
@@ -275,23 +291,22 @@ large dog could return as much as a person (Wang et al. 2019, above),
 which no feature here but depth and rate would separate.
 
 Some numbers lean the scene's way. The default person is about 3 dB
-stronger than the measured average, which at noise 0.3 is worth 15 to
-19 people in 100 (see results), the fan results follow
+stronger than the measured average, which at noise 0.3 is worth 11 to
+16 people in 100 (see results), the fan results follow
 from an assumed blade RCS, and breathing is a clean sine with no body
 movement. The radar has one receive channel and no angle, so two
 targets at the same range would merge into one bin, and every window
 holds at most one target anyway.
 
-The classifier in the tables is linear (softmax over five or six
-standardised features), and that costs it. A softmax on a Gaussian
-kernel (`classify.fit_kernel_softmax`), fitted on the same windows, gets
-1618 of the 1771 windows past the gate right on the hardest scene, where
-the linear one gets 1532; at noise 0.1 that is 275 people in 300 instead
-of 249. Most of the difference is weak people the linear model calls
-fans. `python experiments/classifier.py --overlap --rcs --rcs-overlap
---compare models --trials 300` (about 6 min). The kernel has no weights
-to read, and it was fitted and counted on the same simulator, which
-suits a flexible model more than a simple one (NOTES.md 2026-12-23).
+The kernel softmax was picked over the linear one on the same simulator
+it was fitted on, which suits a flexible model more than a simple one. On
+300 windows per scene and noise it gets 1618 of the 1771 windows past
+the gate right on the hardest scene, where the linear one gets 1532; at
+noise 0.1 that is 275 people in 300 instead of 249. `python
+experiments/classifier.py --overlap --rcs --rcs-overlap --compare models
+--trials 300` (about 6 min). It stays ahead when it is fitted on one of
+the two scenes and counted on the other (NOTES.md 2026-12-23), but a
+real room differs from both by more than they differ from each other.
 
 The empty-room false alarm rate, 0.59 to 1.31 % on 3000 windows,
 holds for this scene's room: a static wall and white noise. Anything
@@ -321,5 +336,6 @@ wanted.
 
 ## Next steps
 
-- Make the kernel softmax (`--kernel`) the default and redo the tables
-  and figures with it.
+- Count the feature sets of `--compare` again with the kernel. The
+  counts behind the plain rate and the std depth are from the linear
+  model.

@@ -43,11 +43,12 @@ RCS to each), and prints how
 many each gets right per scene and noise, with an exact paired test
 against plain (classify.paired_sign_test): the windows only one of the
 two gets right decide it, not the spread of each count.
---kernel swaps the softmax for one on a Gaussian kernel
-(classify.fit_kernel_softmax, NOTES 12-23). --compare models counts it
-the same paired way on the plain features, next to the linear softmax
-with a hundredth of the penalty, which shows how much of the gain is
-only the penalty.
+--linear swaps the Gaussian kernel for the linear softmax
+(classify.fit_softmax), the default until NOTES 12-24, and prints its
+weights. It works with --compare too. --compare models counts the two
+the same paired way on the plain features, linear first, next to the
+linear softmax with a hundredth of the penalty, which shows how much of
+the kernel's gain is only the penalty.
 
 In an empty room the last three are read off whatever noise bin is
 strongest; they are numbers like any other, and the classifier learns
@@ -57,9 +58,10 @@ fans; it is set to the 6 Hz floor then, the widest it can otherwise be.
 
 CFAR over range (cfar.motion_cfar, 1 % false alarms per empty window)
 decides empty or not first. A window it does not flag is empty; the
-windows it flags go to a softmax classifier (classify.fit_softmax) over
-person, pet and fan, fitted on the flagged person, pet and fan windows
-of the default seeds with all noise levels pooled. The empty row then
+windows it flags go to a softmax on a Gaussian kernel
+(classify.fit_kernel_softmax) over person, pet and fan, fitted on the
+flagged person, pet and fan windows of the default seeds with all noise
+levels pooled. The empty row then
 has a false alarm rate set by design, which a softmax over four classes
 does not give: it balances the classes and nothing else. --no-gate
 fits one model over all four scenes and every window instead, as on
@@ -92,7 +94,7 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare
     python experiments/classifier.py --overlap --rcs --rcs-overlap --line-depth
     python experiments/classifier.py --compare --trials 300  # about 6 min
-    python experiments/classifier.py --overlap --rcs --rcs-overlap --kernel
+    python experiments/classifier.py --overlap --rcs --rcs-overlap --linear
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare models
 
 --empty N draws N empty windows per noise level from the counted seed
@@ -328,6 +330,13 @@ def print_empty(args, cfg, breath, rcs_db, model, cols, e_fit, y_fit, n_fit):
         )
 
 
+def model_choice(args):
+    """The fit function and its l2: --linear or the kernel."""
+    if args.linear:
+        return fit_softmax, args.l2
+    return fit_kernel_softmax, KERNEL_L2
+
+
 def compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new):
     """Fit the gated classifier on each COMPARE feature set, or each of
     three models on the plain set, and count them on the same windows.
@@ -344,7 +353,8 @@ def compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new):
             "kernel": (plain, fit_kernel_softmax, KERNEL_L2),
         }
     else:
-        fits = {name: (cols, fit_softmax, args.l2) for name, cols in COMPARE.items()}
+        fit, l2 = model_choice(args)
+        fits = {name: (cols, fit, l2) for name, cols in COMPARE.items()}
     rights = {}
     sel = g_fit & (y_fit > 0)
     for name, (cols, fit, l2) in fits.items():
@@ -385,7 +395,7 @@ def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
 
 def fig_name(args, stem):
     """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate][_phase-steps]
-    [_slips][_line-depth][_kernel][_person-rcs-db<dB>].png"""
+    [_slips][_line-depth][_linear][_person-rcs-db<dB>].png"""
     flags = [
         ("overlap", args.overlap),
         ("rcs", args.rcs),
@@ -394,7 +404,7 @@ def fig_name(args, stem):
         ("phase-steps", args.phase_steps),
         ("slips", args.slips),
         ("line-depth", args.line_depth),
-        ("kernel", args.kernel),
+        ("linear", args.linear),
     ]
     parts = [stem] + [f for f, on in flags if on]
     if args.person_rcs_db is not None:
@@ -469,7 +479,9 @@ def main():
     ap.add_argument("--trials", type=int, default=100)
     ap.add_argument("--noise", type=float, nargs="+", default=[0.1, 0.3, 1.0])
     ap.add_argument("--seed-offset", type=int, default=777)
-    ap.add_argument("--l2", type=float, default=1e-2)
+    ap.add_argument(
+        "--l2", type=float, default=1e-2, help="penalty of the linear softmax"
+    )
     ap.add_argument(
         "--no-gate", action="store_true", help="one model over all four scenes"
     )
@@ -522,9 +534,9 @@ def main():
         help="write the classifier confusion matrices to figures/",
     )
     ap.add_argument(
-        "--kernel",
+        "--linear",
         action="store_true",
-        help="softmax on a Gaussian kernel instead of the linear one",
+        help="linear softmax instead of the one on a Gaussian kernel",
     )
     ap.add_argument(
         "--compare",
@@ -536,9 +548,11 @@ def main():
     )
     args = ap.parse_args()
     if args.compare and (
-        args.phase_steps or args.slips or args.line_depth or args.no_gate or args.kernel
+        args.phase_steps or args.slips or args.line_depth or args.no_gate
     ):
-        ap.error("--compare picks the features and model itself, gated")
+        ap.error("--compare picks the features itself, gated")
+    if args.compare == "models" and args.linear:
+        ap.error("--compare models counts both models; drop --linear")
     if args.rcs_overlap and args.person_rcs_db is not None:
         ap.error("--rcs-overlap draws the person RCS; drop --person-rcs-db")
     cfg = ChirpConfig()
@@ -570,7 +584,7 @@ def main():
     depth = 8 if args.line_depth else 3
     cols = [0, 1, 2, depth, rate] + [5] * args.rcs + [6] * args.slips
     x_fit, x_new = x_fit[:, cols], x_new[:, cols]
-    fit, l2 = (fit_kernel_softmax, KERNEL_L2) if args.kernel else (fit_softmax, args.l2)
+    fit, l2 = model_choice(args)
     if args.no_gate:
         classes = SCENES
         model = fit(x_fit, y_fit, len(SCENES), l2)
@@ -584,7 +598,7 @@ def main():
         pred = np.where(g_new, model.predict(x_new) + 1, 0)
         fit_pred = np.where(g_fit, model.predict(x_fit) + 1, 0)
 
-    if args.kernel:
+    if not args.linear:
         print(f"kernel softmax (width {model.width:g}, l2 {l2})")
     else:
         print(f"weights on standardised features (l2 {l2})")

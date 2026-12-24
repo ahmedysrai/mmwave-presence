@@ -24,7 +24,7 @@ noise scale is arbitrary; for a sense of it, a -3 dBsm person at noise
 1.0 is seen out to about 2.5 m and lost beyond 3.5 m.
 
 On an easier scene, where people always breathe slower and deeper than
-pets, noise 0.1 gives 98 people, 86 pets and 98 fans right. An empty room
+pets, noise 0.1 gives 100 people, 94 pets and 100 fans right. An empty room
 raises an alarm in 27 of 3000 windows (0.9 %), at any noise level, and
 CFAR is set for 1 %.
 
@@ -33,11 +33,13 @@ CFAR is set for 1 %.
 - Weak pets are missed before the classifier sees them: at noise 0.3,
   47 of 100 in the figure above, and 25 of the 31 under -15 dBsm.
 - A person and a pet with the same cross-section are hard to separate. In
-  the -10 to -5 dBsm band that both can have, about 7 in 10 are named
-  correctly at noise 0.1, and every person/pet mix-up falls in that band.
+  the -10 to -5 dBsm band that both can have, 52 of 58 people and 28 of
+  35 pets are named correctly at noise 0.1, and 12 of the 13 person/pet
+  mix-ups fall in that band.
 - The person's cross-section is checked against published measurements.
   The pet's, the fan blades' and the wall loss are assumptions, and a
   large dog may well return more than the range used here.
+- At noise 0.3, 12 of 100 people are called fans.
 - Breathing is a steady sine, nobody shifts in their seat, and there is
   no multipath. The classifier is tested on the same simulator it was
   fitted on, so none of these numbers include a mismatch with a real
