@@ -314,14 +314,17 @@ that moves in a real empty room (curtains, a plant in a draught, a
 heater's air) is not simulated, and those would read as fan or worse.
 
 The rate from the phase steps (`--phase-steps`) reads far pets right
-much more often than the plain rate, but the classifier as a whole does
-not gain from it. Counted on 300 windows per scene and noise with a
-paired test (`--compare`, NOTES.md 2026-12-17), it names more pets
-right on both scenes and fewer fans, and on the overlap scene fewer
-people as well; the slip count does not win those back. The plain rate
-stays the default, and the tables above use it.
+much more often than the plain rate. With the slip count next to it, it
+is also the best feature set for the classifier, by a little: 1800
+windows right past the gate against 1783 on the default scene and 1633
+against 1618 on the hardest, with a paired test at p = 0.008 and 0.06
+(`--compare --trials 300`, NOTES.md 2026-12-24). That is the best of six
+sets tried on the same windows, so some of the lead may be luck, and it
+loses 7 fans in 300 on the hardest scene at noise 0.3. The plain rate
+stays the default until a count on fresh windows, and the tables above
+use it.
 
-The breath depth has the same shape of result. The std of the phase
+The breath depth can be read in more than one way too. The std of the phase
 reads far pets with slips 1.3 to 2.6 times deep; a sine fitted at the
 rate reads them right but reads deep people with slips at 0.7 to 0.85 of
 their depth; `vitals.picked_depth_m` takes the fit below 3.5 mm and the
@@ -330,12 +333,12 @@ reading is 0.87 to 1.04 of the drawn depth, apart from the 13 pets at
 noise 1.0 on the default scene (`breath_depth.py --trials 300
 --seed-offset 777`, with and without `--overlap`). As a classifier
 feature none of the three is ahead of the std over all windows past the
-gate (NOTES.md 2026-12-18 and 2026-12-21), so the std stays in the
+gate (NOTES.md 2026-12-24), so the std stays in the
 tables, and the picked depth is the one to read when the depth itself is
 wanted.
 
 ## Next steps
 
-- Count the feature sets of `--compare` again with the kernel. The
-  counts behind the plain rate and the std depth are from the linear
-  model.
+- Count the phase-step rate with slips (`--phase-steps --slips`)
+  against the plain rate on a seed offset not used so far, and make it
+  the default if it is still ahead on both scenes.

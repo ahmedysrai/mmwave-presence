@@ -1351,3 +1351,26 @@ fans: a flagged noise window looks like a weak person too.
 --person-rcs-db -6.6 at noise 0.3: people 88 on the default scene and 84
 with --overlap --rcs (81 and 78 with the linear model), against 99 and
 100 at -3 dBsm.
+
+--compare now uses the kernel too (--linear for the old counts), since
+the choice of the plain rate and the std depth was made with the linear
+model. --trials 300, offset 777, right past the gate (only plain right /
+only this one right, p):
+
+                    default scene (1842)     --overlap --rcs --rcs-overlap (1771)
+    plain           1783                     1618
+    plain+slips     1792 (3/12 .04)          1619 (11/12 1.0)
+    steps           1792 (9/18 .12)          1617 (35/34 1.0)
+    steps+slips     1800 (10/27 .01)         1633 (21/36 .06)
+    line depth      1777 (21/15 .41)         1613 (21/16 .51)
+    both depths     1785 (8/10 .82)          1610 (17/9 .17)
+    picked depth    1778 (19/14 .49)         1607 (23/12 .09)
+
+The std depth holds: neither other reading is ahead on either scene.
+The rate is less clear. The phase-step rate with the slip count is the
+best column on both scenes, by 17 and 15 windows. The smallest p is
+0.008, and with 12 comparisons in the table one that small turns up by
+chance about one time in ten. It also costs fans on the hardest scene
+at 0.3, 298 -> 291 (7/0, p 0.02). Kept the plain rate. These windows
+have now been used to look for a winner, so steps+slips needs a count
+on a seed offset not used so far before it can become the default.
