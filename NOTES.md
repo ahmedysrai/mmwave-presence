@@ -1374,3 +1374,32 @@ chance about one time in ten. It also costs fans on the hardest scene
 at 0.3, 298 -> 291 (7/0, p 0.02). Kept the plain rate. These windows
 have now been used to look for a winner, so steps+slips needs a count
 on a seed offset not used so far before it can become the default.
+
+## 2026-12-25
+
+Counted the feature sets again on seed offset 1554, which nothing has
+used before. The question was fixed yesterday: is the phase-step rate
+with the slip count still ahead of the plain rate on both scenes?
+`--compare --trials 300 --seed-offset 1554`, right past the gate (only
+plain right / only this one right, p):
+
+                    default scene (1842)     --overlap --rcs --rcs-overlap (1791)
+    plain           1788                     1648
+    plain+slips     1791 (6/9 .61)           1651 (12/15 .70)
+    steps           1803 (6/21 .01)          1647 (32/31 1.0)
+    steps+slips     1808 (6/26 .001)         1667 (24/43 .03)
+
+It is, by 20 and 19 windows, against 17 and 15 on offset 777. The 7 fans
+it lost at 0.3 on the hardest scene do not come back: 290 -> 289 (5/4).
+On the default scene the gain is mostly people at noise 1.0, 121 -> 131
+(0/10). On the hardest it is spread thin, the largest being fans at 0.1,
+292 -> 299 (0/7).
+
+Slips next to the plain rate do nothing here, so yesterday's 0.04 for
+that column was probably luck. The phase-step rate on its own is ahead on the
+default scene only; on the hardest scene it needs the slip count.
+
+Width 2 and penalty 1e-5 were picked with the plain rate. Cross-validated
+again with the new features (scratch, 300 fit windows), nothing else
+tried is better: 0.916 on the hardest scene and 0.979 on the default one,
+against 0.915 and 0.970 with the plain rate.
