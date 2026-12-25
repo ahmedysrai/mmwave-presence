@@ -1403,3 +1403,35 @@ Width 2 and penalty 1e-5 were picked with the plain rate. Cross-validated
 again with the new features (scratch, 300 fit windows), nothing else
 tried is better: 0.916 on the hardest scene and 0.979 on the default one,
 against 0.915 and 0.970 with the plain rate.
+
+So steps+slips is the default in classifier.py, and `--phase-steps` and
+`--slips` are gone from it. `--plain-rate` is the old set, and its output
+on 20 windows matches the old default. Right per 100 on offset 777, old ->
+new:
+
+                                    0.1                 0.3                 1.0
+    default           person    100 -> 100           99 -> 99            50 -> 51
+                      pet        94 -> 93            37 -> 38             4 -> 4
+                      fan       100 -> 100           98 -> 98            15 -> 16
+    --overlap --rcs   person     94 -> 94            72 -> 78            30 -> 31
+    --rcs-overlap     pet        86 -> 86            43 -> 43            11 -> 11
+                      fan        98 -> 99            99 -> 95            15 -> 14
+
+People gain 6 and fans lose 4 at 0.3 on the hardest scene. These are the
+first 100 of the windows that showed the 7 lost fans yesterday, and the
+fresh ones do not show it.
+
+--empty 3000: 27 alarms as before, 1 named person instead of 2.
+--person-rcs-db -6.6 at 0.3: people 92 on the default scene (88 before)
+and 85 with --overlap --rcs (84), but there 10 of 100 fans now read as a
+person.
+
+--compare models now runs on the new features. The linear model does
+worse with them on the hardest scene (300 windows, offset 777, past the
+gate: 1532 -> 1487 of 1771), so the kernel's lead there grows to 1633
+(32/178). On the default scene it is linear 1712, kernel 1800 of 1842.
+Fitted on one scene and counted on the other (RCS included, scratch):
+hardest to default 1765 -> 1811 of 1842, default to hardest 1413 -> 1487
+of 1771. Both kernel numbers are about 10 below the ones from 12-23 with
+the plain rate (1821 and 1500), so the new features carry over to a
+different scene slightly worse.

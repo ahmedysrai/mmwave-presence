@@ -1,7 +1,7 @@
-"""Empty, person, pet or fan from five or six features of one window.
+"""Empty, person, pet or fan from six or seven features of one window.
 
 Same scenes, seeds and wall as energy_threshold.py. Each 20 s window
-gives five numbers:
+gives six numbers:
 
 - the peak to median ratio of the motion energy over range beyond
   0.5 m, in dB: the strongest bin's energy (rangeproc.motion_energy)
@@ -12,10 +12,13 @@ gives five numbers:
   person at low noise, and a linear model on that scale lets a few near
   people set the weight
 - the Doppler spread, breath depth and breathing rate of the strongest
-  moving range bin, as in person_vs_pet.py (rate and depth with the auto
-  low-pass cut)
+  moving range bin (depth and rate with the auto low-pass cut). The rate
+  is read from the spectrum of the frame to frame phase step
+  (breathing_rate_hz phase_steps=True), which a phase slip hardly moves
+- the number of phase slips in that bin (vitals.phase_slips, as
+  log(1 + n)). A weak return slips more
 
-With --rcs, a sixth: moving_rcs of the strongest bin in dB (floored at
+With --rcs, a seventh: moving_rcs of the strongest bin in dB (floored at
 -40 dB), its power above the median scaled back by R^4 and the wall
 loss. The scene gives every person the same RCS (0.5 m^2) and every pet
 another (0.05 m^2), so this feature is handed the answer the way depth
@@ -27,12 +30,9 @@ instead, where the two meet, for both the fit and the counted windows.
 into 5 dB bins of the RCS the scene drew, and where each went.
 --person-rcs-db sets the one person RCS of the default scene in dBsm
 (energy_threshold.py has the same flag and the measured value).
---phase-steps reads the rate from the spectrum of the frame to frame
-phase step (breathing_rate_hz phase_steps=True), for the fit and the
-counted windows alike. --slips adds the phase slip count of the
-strongest bin (vitals.phase_slips, as log(1 + n)), the other thing the
-plain rate was carrying: with slips the plain rate sits on the band
-floor, which the model had learnt as a sign of fan (NOTES 12-14).
+--plain-rate reads the rate from the phase itself and leaves the slip
+count out, the default until NOTES 12-25. With slips that rate sits on
+the band floor, which the model learns as a sign of fan (NOTES 12-14).
 --line-depth reads the depth from a sine fitted at the plain rate
 (breath_depth_m line_hz) instead of the std of the phase (NOTES 12-18).
 --compare fits the gated classifier seven times on the same windows,
@@ -46,13 +46,13 @@ two gets right decide it, not the spread of each count.
 --linear swaps the Gaussian kernel for the linear softmax
 (classify.fit_softmax), the default until NOTES 12-24, and prints its
 weights. It works with --compare too. --compare models counts the two
-the same paired way on the plain features, linear first, next to the
+the same paired way on the default features, linear first, next to the
 linear softmax with a hundredth of the penalty, which shows how much of
 the kernel's gain is only the penalty.
 
-In an empty room the last three are read off whatever noise bin is
-strongest; they are numbers like any other, and the classifier learns
-what they look like there. The spread is inf when nothing in that bin
+In an empty room the spread, depth, rate and slips are read off whatever
+noise bin is strongest; they are numbers like any other, and the
+classifier learns what they look like there. The spread is inf when nothing in that bin
 stands above the noise floor, which happens in most empty rooms and some
 fans; it is set to the 6 Hz floor then, the widest it can otherwise be.
 
@@ -88,9 +88,7 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --overlap --rcs --rcs-overlap
     python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
     python experiments/classifier.py --empty 3000  # about 6 min
-    python experiments/classifier.py --phase-steps
-    python experiments/classifier.py --phase-steps --slips
-    python experiments/classifier.py --overlap --rcs --rcs-overlap --phase-steps --slips
+    python experiments/classifier.py --overlap --rcs --rcs-overlap --plain-rate
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare
     python experiments/classifier.py --overlap --rcs --rcs-overlap --line-depth
     python experiments/classifier.py --compare --trials 300  # about 6 min
@@ -175,6 +173,7 @@ COMPARE = {
     "both depths": [0, 1, 2, 3, 4, 8],
     "picked depth": [0, 1, 2, 9, 4],
 }
+DEFAULT_SET = "steps+slips"
 KERNEL_L2 = 1e-5  # with width 2, by cross-validation on the fit seeds
 R_MIN_M = 0.5
 N_FRAMES = 400
@@ -339,18 +338,18 @@ def model_choice(args):
 
 def compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new):
     """Fit the gated classifier on each COMPARE feature set, or each of
-    three models on the plain set, and count them on the same windows.
-    Each one's right count per scene and noise, and against plain: windows
-    only plain got right, only the other got right, and the exact
-    two-sided p of that split (paired_sign_test). The CFAR gate is the
-    same for all, so empty rows and gate losses match and the differences
-    are all in the softmax."""
+    three models on the default set, and count them on the same windows.
+    Each one's right count per scene and noise, and against the first
+    (plain rate, or linear model): windows only the first got right, only
+    the other got right, and the exact two-sided p of that split
+    (paired_sign_test). The CFAR gate is the same for all, so empty rows
+    and gate losses match and the differences are all in the softmax."""
     if args.compare == "models":
-        plain = COMPARE["plain"]
+        cols = COMPARE[DEFAULT_SET]
         fits = {
-            "plain": (plain, fit_softmax, args.l2),
-            "l2 / 100": (plain, fit_softmax, args.l2 / 100),
-            "kernel": (plain, fit_kernel_softmax, KERNEL_L2),
+            "linear": (cols, fit_softmax, args.l2),
+            "l2 / 100": (cols, fit_softmax, args.l2 / 100),
+            "kernel": (cols, fit_kernel_softmax, KERNEL_L2),
         }
     else:
         fit, l2 = model_choice(args)
@@ -362,27 +361,27 @@ def compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new):
         model = fit(x_fit[sel][:, cols], y_fit[sel] - 1, 3, l2)
         pred = np.where(g_new, model.predict(x_new[:, cols]) + 1, 0)
         rights[name] = pred == y_new
-    others = list(fits)[1:]
+    first, *others = fits
     print(
         f"right per {args.trials} windows, seed offset {args.seed_offset}; "
-        "vs plain: only plain right / only this one right, p"
+        f"vs {first}: only {first} right / only this one right, p"
     )
     print("  noise  scene " + "".join(f"{n:>22s}" for n in fits))
     for noise_std in args.noise:
         for label in (1, 2, 3):
             s = (n_new == noise_std) & (y_new == label)
             row = f"  {noise_std:5g}  {SCENES[label]:6s}"
-            row += f"{np.count_nonzero(rights['plain'][s]):22d}"
+            row += f"{np.count_nonzero(rights[first][s]):22d}"
             for name in others:
-                n_a, n_b, p = paired_sign_test(rights["plain"][s], rights[name][s])
+                n_a, n_b, p = paired_sign_test(rights[first][s], rights[name][s])
                 cell = f"{np.count_nonzero(rights[name][s])} ({n_a}/{n_b} p {p:.2f})"
                 row += f"{cell:>22s}"
             print(row)
     print("  all windows past the gate, every noise level")
     past = g_new & (y_new > 0)
-    row = f"  {'':5s}  {'':6s}{np.count_nonzero(rights['plain'][past]):22d}"
+    row = f"  {'':5s}  {'':6s}{np.count_nonzero(rights[first][past]):22d}"
     for name in others:
-        n_a, n_b, p = paired_sign_test(rights["plain"][past], rights[name][past])
+        n_a, n_b, p = paired_sign_test(rights[first][past], rights[name][past])
         cell = f"{np.count_nonzero(rights[name][past])} ({n_a}/{n_b} p {p:.3f})"
         row += f"{cell:>22s}"
     print(row)
@@ -394,15 +393,14 @@ def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
 
 
 def fig_name(args, stem):
-    """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate][_phase-steps]
-    [_slips][_line-depth][_linear][_person-rcs-db<dB>].png"""
+    """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate][_plain-rate]
+    [_line-depth][_linear][_person-rcs-db<dB>].png"""
     flags = [
         ("overlap", args.overlap),
         ("rcs", args.rcs),
         ("rcs-overlap", args.rcs_overlap),
         ("no-gate", args.no_gate),
-        ("phase-steps", args.phase_steps),
-        ("slips", args.slips),
+        ("plain-rate", args.plain_rate),
         ("line-depth", args.line_depth),
         ("linear", args.linear),
     ]
@@ -514,14 +512,9 @@ def main():
         help="one person RCS in dBsm instead of CHEST_RCS_M2",
     )
     ap.add_argument(
-        "--phase-steps",
+        "--plain-rate",
         action="store_true",
-        help="read the breathing rate from the phase steps",
-    )
-    ap.add_argument(
-        "--slips",
-        action="store_true",
-        help="add the phase slip count of the strongest bin (log 1 + n)",
+        help="read the breathing rate from the phase, without the slip count",
     )
     ap.add_argument(
         "--line-depth",
@@ -547,9 +540,7 @@ def main():
         "on the same windows, paired counts",
     )
     args = ap.parse_args()
-    if args.compare and (
-        args.phase_steps or args.slips or args.line_depth or args.no_gate
-    ):
+    if args.compare and (args.plain_rate or args.line_depth or args.no_gate):
         ap.error("--compare picks the features itself, gated")
     if args.compare == "models" and args.linear:
         ap.error("--compare models counts both models; drop --linear")
@@ -580,9 +571,9 @@ def main():
     if args.compare:
         compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new)
         return
-    rate = 7 if args.phase_steps else 4
-    depth = 8 if args.line_depth else 3
-    cols = [0, 1, 2, depth, rate] + [5] * args.rcs + [6] * args.slips
+    cols = COMPARE["plain" if args.plain_rate else DEFAULT_SET] + [5] * args.rcs
+    if args.line_depth:
+        cols = [8 if c == 3 else c for c in cols]
     x_fit, x_new = x_fit[:, cols], x_new[:, cols]
     fit, l2 = model_choice(args)
     if args.no_gate:
