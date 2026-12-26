@@ -42,7 +42,9 @@ CFAR is set for 1 %.
 - At noise 0.3, 8 of 100 people are called fans and 4 of 100 fans are
   called people.
 - Breathing is a steady sine, nobody shifts in their seat, and there is
-  no multipath. The classifier is tested on the same simulator it was
+  no multipath. Letting each breath differ as it does in resting adults
+  costs the classifier under 1 window in 100, but it breaks the breathing
+  rate (below). The classifier is tested on the same simulator it was
   fitted on, so none of these numbers include a mismatch with a real
   room.
 
@@ -50,7 +52,10 @@ CFAR is set for 1 %.
 
 The breathing rate is read from the phase of the chest's range bin. For
 people that CFAR finds, it is within 1 breath a minute every time at noise
-0.1, 98 % of the time at 0.3 and 82 % at 1.0.
+0.1, 98 % of the time at 0.3 and 82 % at 1.0. That is for steady
+breathing. When the period and depth change from breath to breath by the
+amounts measured in resting adults, it drops to 50 %, 45 % and 33 %,
+because the estimate looks for a single spectral line and there is none.
 
 A fan is told apart by its Doppler spectrum. The blades flash past much
 faster than the 20 Hz chirp rate can follow, so their echo aliases over
@@ -76,6 +81,7 @@ python experiments/classifier.py --empty 3000
 
 python experiments/energy_threshold.py   # motion only, about 1 min
 python experiments/breathing_rate.py     # about 15 s
+python experiments/breathing_rate.py --irregular --trials 300
 python experiments/fan_spectrum.py       # the Doppler figure, about 15 s
 ```
 

@@ -79,6 +79,11 @@ overlap (energy_threshold.py), so the person/pet columns say how well
 those survive the noise, not how well real people and pets would
 separate. --overlap draws them from energy_threshold.BREATH_OVERLAP,
 where they overlap, for both the fit and the counted windows.
+--irregular gives every breath of a person or pet its own period and
+depth (energy_threshold.BREATH_CV), in the fit and the counted windows.
+--irregular counted leaves the fit windows steady, so the model meets
+uneven breathing it was not fitted on. The rest of each window, noise
+included, is the same as without the flag.
 
     python experiments/classifier.py              # about 2 min
     python experiments/classifier.py --overlap
@@ -94,6 +99,7 @@ where they overlap, for both the fit and the counted windows.
     python experiments/classifier.py --compare --trials 300  # about 6 min
     python experiments/classifier.py --overlap --rcs --rcs-overlap --linear
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare models
+    python experiments/classifier.py --overlap --rcs --rcs-overlap --irregular
 
 --empty N draws N empty windows per noise level from the counted seed
 and prints how many raise an alarm, with a 95 % Clopper-Pearson
@@ -183,7 +189,9 @@ RCS_FLOOR_DB = -40.0
 FIG_DIR = Path(__file__).resolve().parent.parent / "figures"
 
 
-def window_features(cfg, kind, noise_std, rng, breath, rcs_db, person_db=None):
+def window_features(
+    cfg, kind, noise_std, rng, breath, rcs_db, person_db=None, breath_rng=None
+):
     t = np.arange(N_FRAMES) * cfg.frame_period_s
     r, a = scene_targets(
         cfg,
@@ -194,6 +202,7 @@ def window_features(cfg, kind, noise_std, rng, breath, rcs_db, person_db=None):
         breath=breath,
         rcs_db=rcs_db,
         person_rcs_db=person_db,
+        breath_rng=breath_rng,
     )
     ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
     amps = np.vstack(
@@ -244,17 +253,21 @@ def dataset(
     rcs_db=None,
     kinds=SCENES,
     person_db=None,
+    irregular=False,
 ):
     """Features (n, 10), motion energy, CFAR flag, scene label, noise and
-    true RCS in dBsm (nan for empty and fan) of every window."""
+    true RCS in dBsm (nan for empty and fan) of every window. irregular
+    varies the breaths, the same way at every noise level."""
     x, energy, gate, y, noise, true_db = [], [], [], [], [], []
     for kind in kinds:
         label = SCENES.index(kind)
         for noise_std in noise_levels:
-            rng = np.random.default_rng(TEST_SEED[kind] + seed_offset)
-            for _ in range(trials):
+            seed = TEST_SEED[kind] + seed_offset
+            rng = np.random.default_rng(seed)
+            for i in range(trials):
+                breath_rng = np.random.default_rng([seed, i]) if irregular else None
                 e, g, f, d = window_features(
-                    cfg, kind, noise_std, rng, breath, rcs_db, person_db
+                    cfg, kind, noise_std, rng, breath, rcs_db, person_db, breath_rng
                 )
                 x.append(f)
                 energy.append(e)
@@ -394,7 +407,8 @@ def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
 
 def fig_name(args, stem):
     """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate][_plain-rate]
-    [_line-depth][_linear][_person-rcs-db<dB>].png"""
+    [_line-depth][_linear][_irregular][_irregular-counted]
+    [_person-rcs-db<dB>].png"""
     flags = [
         ("overlap", args.overlap),
         ("rcs", args.rcs),
@@ -403,6 +417,8 @@ def fig_name(args, stem):
         ("plain-rate", args.plain_rate),
         ("line-depth", args.line_depth),
         ("linear", args.linear),
+        ("irregular", args.irregular == "all"),
+        ("irregular-counted", args.irregular == "counted"),
     ]
     parts = [stem] + [f for f, on in flags if on]
     if args.person_rcs_db is not None:
@@ -539,6 +555,14 @@ def main():
         help="fit each COMPARE feature set, or the linear and kernel models, "
         "on the same windows, paired counts",
     )
+    ap.add_argument(
+        "--irregular",
+        nargs="?",
+        const="all",
+        choices=["all", "counted"],
+        help="period and depth vary per breath, in all windows or only the "
+        "counted ones",
+    )
     args = ap.parse_args()
     if args.compare and (args.plain_rate or args.line_depth or args.no_gate):
         ap.error("--compare picks the features itself, gated")
@@ -558,6 +582,7 @@ def main():
         breath,
         rcs_db,
         person_db=args.person_rcs_db,
+        irregular=args.irregular == "all",
     )
     x_new, e_new, g_new, y_new, n_new, d_new = dataset(
         cfg,
@@ -567,6 +592,7 @@ def main():
         breath,
         rcs_db,
         person_db=args.person_rcs_db,
+        irregular=args.irregular is not None,
     )
     if args.compare:
         compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new)
@@ -623,6 +649,7 @@ def main():
     if args.plot:
         name = fig_name(args, "confusion")
         scene = name.stem.removeprefix("confusion").replace("_", " --").strip()
+        scene = scene.replace("irregular-counted", "irregular counted")
         title = (
             f"classifier.py {scene or '(default scene)'}: {args.trials} windows "
             f"per scene and noise, seed offset {args.seed_offset}"

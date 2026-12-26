@@ -28,8 +28,9 @@ One window is 20 s of chirps at 20 Hz (400 chirps, one per frame).
 5. Features of the strongest moving bin: Doppler spread
    (`vitals.doppler_spread_hz`), breath depth and rate from the
    unwrapped phase (`vitals.breath_depth_m`, `vitals.breathing_rate_hz`),
-   the number of phase slips (`vitals.phase_slips`), the low-band score (`doppler.low_band_score`), peak to median energy
-   over range, and optionally a range-compensated strength
+   the number of phase slips (`vitals.phase_slips`), the low-band score
+   (`doppler.low_band_score`), peak to median energy over range, and
+   optionally a range-compensated strength
    (`rangeproc.moving_rcs`).
 6. Decision: a window CFAR does not flag is empty. A flagged window goes
    to a softmax on a Gaussian kernel over person, pet and fan
@@ -91,9 +92,9 @@ human breath needs a wide one.
 left put $2\pi$ jumps in the phase, and their slow drift can outweigh a
 shallow breath in its spectrum. The classifier therefore reads the rate
 from the spectrum of the frame to frame phase step, where a slip is a
-spike a few frames wide. The plain rate had been telling the model about slips too,
-by dropping to the bottom of the band, so the slip count goes in as a
-feature of its own. The two together beat the plain rate on windows
+spike a few frames wide. The plain rate had been telling the model about
+slips too, by dropping to the bottom of the band, so the slip count goes
+in as a feature of its own. The two together beat the plain rate on windows
 nothing had used before (known limits, below).
 
 **A softmax behind the gate, not a four-class model.** A softmax over
@@ -139,9 +140,12 @@ The generator assumes:
 - Every target is a point, or for the fan a few line segments. A real
   body spreads over several range bins and several parts of it move
   differently; here all the breathing lands in one bin.
-- Breathing is a pure sine at a fixed rate, with no heartbeat, no drift
-  in rate or depth, no sighs and no body movement. Real breathing is
-  less regular, so rate and depth would scatter more than they do here.
+- Breathing is a pure sine at a fixed rate and depth unless a script is
+  run with `--irregular`, which gives every breath its own period and
+  depth with a spread measured on resting adults (coefficient of
+  variation 0.24 and 0.30, Dellaca et al., PLoS ONE 10(3) e0116317,
+  2015). Either way there is no heartbeat, no sigh, no pause and no body
+  movement.
 - The wall is a static point at 0.3 m with 10 m^2 RCS and a flat 3 dB
   one-way loss. There is no multipath between the wall and the target,
   no reverberation inside the wall, and nothing else in the room, so
@@ -196,10 +200,11 @@ hard and near the edge rather than as a distance or a wall. A person at
 noise 1.0 is seen when nearer than about 2.5 m and lost beyond 3.5 m
 (NOTES.md, 2026-11-19). The classifier tables below were rerun on
 2026-12-25, when the phase-step rate and the slip count became the
-default features, and the rest on 2026-12-22. The classifier tables are counted on windows from
-seed offset 777, which none of its weights were fitted on; the
-detection and breathing numbers use the default seeds, with each
-threshold set on a validation seed and counted on a separate test seed.
+default features, and the rest on 2026-12-22. The classifier tables are
+counted on windows from seed offset 777, which none of its weights were
+fitted on; the detection and breathing numbers use the default seeds,
+with each threshold set on a validation seed and counted on a separate
+test seed.
 
 For detection, the baseline (motion energy against the largest of 100
 empty rooms at the same noise level) passes 99 pets and 100 fans as
@@ -223,7 +228,9 @@ minute of the simulated rate on CFAR-flagged windows for 100 % at 0.1,
 `python experiments/breathing_rate.py` (about 15 s). The auto cut was
 tuned on these windows; NOTES.md (2026-12-01) has it on held-out ones,
 from `--seed-offset 777`. This is the plain rate; `--phase-steps` gives
-the one the classifier uses.
+the one the classifier uses. All of it holds for steady breathing only:
+with `--irregular --trials 300` the share for people falls to 50 % at
+0.1, 45 % at 0.3 and 33 % at 1.0 (known limits, below).
 
 The classifier, gated by CFAR, on the default scene:
 
@@ -276,9 +283,9 @@ unchanged (100 people right on the default scene, 99 against 100 with
 `--overlap --rcs`), but at noise 0.3 the person row drops from 99 to 92
 and from 100 to 85. Most of the people lost fail the CFAR gate (all 8,
 and 10 of 15) and the rest are named fan. In the second table the fans
-suffer too: 10 of 100 are named person, against none at -3 dBsm. The energy threshold sees 34
-people at noise 1.0 instead of 51. `python experiments/energy_threshold.py
---person-rcs-db -6.6` and `python experiments/classifier.py
+suffer too: 10 of 100 are named person, against none at -3 dBsm. The
+energy threshold sees 34 people at noise 1.0 instead of 51.
+`python experiments/energy_threshold.py --person-rcs-db -6.6` and `python experiments/classifier.py
 --person-rcs-db -6.6` (with `--overlap --rcs` for the second table).
 The `--rcs-overlap` tables already draw the person from -10 to 0 dBsm
 and need no change.
@@ -301,12 +308,29 @@ large dog could return as much as a person (Wang et al. 2019, above),
 which no feature here but depth and rate would separate.
 
 Some numbers lean the scene's way. The default person is about 3 dB
-stronger than the measured average, which at noise 0.3 is worth 7 to
-15 people in 100 (see results), the fan results follow
-from an assumed blade RCS, and breathing is a clean sine with no body
-movement. The radar has one receive channel and no angle, so two
-targets at the same range would merge into one bin, and every window
-holds at most one target anyway.
+stronger than the measured average, which at noise 0.3 is worth 7 to 15
+people in 100 (see results), the fan results follow from an assumed blade
+RCS, and nobody moves other than by breathing. The radar has one receive
+channel and no angle, so two targets at the same range would merge into
+one bin, and every window holds at most one target anyway.
+
+The breathing rate is poor when breaths differ. The estimate is the
+highest point of the phase spectrum, and with periods and depths that
+vary as they do in resting adults the spectrum has no single line at the
+mean rate. The same peak taken on the simulated chest motion itself, with
+no radar and no noise, is within 1 breath a minute of the breaths that
+went by for only 52 % of people and 34 % of pets, so more signal will not
+fix it; a different estimate might. `python experiments/breathing_rate.py
+--irregular --trials 300` (last column).
+
+The classifier hardly notices, since its other features change little. On
+300 windows per scene and noise, with irregular breaths in the counted
+windows only, it gets 1792 of the 1847 windows past the gate right on the
+default scene (steady: 1800 of 1842) and 1618 of 1770 on the hardest
+(1633 of 1771). Fitting it on irregular breaths too gives 1792 and 1619.
+`python experiments/classifier.py --trials 300 --irregular counted`, or
+`--irregular` for both, with `--overlap --rcs --rcs-overlap` for the
+hardest scene (about 6 min each).
 
 The kernel softmax was picked over the linear one on the same simulator
 it was fitted on, which suits a flexible model more than a simple one. On
@@ -351,6 +375,6 @@ wanted.
 
 ## Next steps
 
-- Let the breathing drift in rate and depth within a window. The
-  simulator breathes a pure sine, and the rate, the depth and the
-  phase-step spectrum all lean on that.
+- Estimate the rate by counting breaths in the phase instead of from the
+  spectral peak, and measure it on irregular breathing next to the
+  peak.

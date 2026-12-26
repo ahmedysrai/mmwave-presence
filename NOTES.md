@@ -1469,3 +1469,20 @@ was the estimator on a signal that suits it.
 
 Counting breaths in the phase should do better, since the rate is defined
 by the count. Not tried yet.
+
+Then the classifier, `--trials 300` on seed offset 777, with irregular
+breaths in the counted windows only (`--irregular counted`) and in the
+fit windows as well (`--irregular`). Right past the gate:
+
+    fitted on    counted on    default scene    --overlap --rcs --rcs-overlap
+    steady       steady        1800 of 1842     1633 of 1771
+    steady       irregular     1792 of 1847     1618 of 1770
+    irregular    irregular     1792 of 1847     1619 of 1770
+
+A loss of under 1 in 100, and fitting on irregular breaths does not get
+it back. The largest single change is pets at 0.1 on the hardest scene,
+253 -> 239 of 300, with 9 more of them read as a person; people there go
+280 -> 281. At noise 0.1 the peak ratio, the RCS and the slips barely
+move, the depth moves by a median of 0.3 to 0.7 mm and the phase-step
+rate by 1.5 to 2.2 breaths a minute, all less than the spread within a
+class. The defaults stay on steady breathing, so the tables hold.
