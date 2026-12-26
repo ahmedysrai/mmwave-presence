@@ -1,3 +1,5 @@
+from itertools import pairwise
+
 import numpy as np
 import pytest
 
@@ -8,6 +10,7 @@ from mmpresence.sim import (
     fan_echo,
     fan_ranges_m,
     if_frames,
+    irregular_breathing,
 )
 
 
@@ -116,3 +119,38 @@ def test_fan_segment_mean_power_over_a_turn():
     np.testing.assert_allclose(
         np.mean(np.abs(g) ** 2, axis=1), lam / (2 * np.pi * seg_m), rtol=0.02
     )
+
+
+@pytest.mark.parametrize("phase_rad", [0.0, 1.0, 4.0])
+def test_irregular_breathing_without_variation_is_the_sine(rng, phase_rad):
+    t = np.arange(400) * 0.05
+    r, rate_hz = irregular_breathing(t, 2.5, 0.3, 6e-3, 0.0, 0.0, phase_rad, rng)
+    sine = 2.5 + 3e-3 * np.sin(2 * np.pi * 0.3 * t + phase_rad)
+    np.testing.assert_allclose(r, sine, atol=1e-12)
+    assert rate_hz == pytest.approx(0.3)
+
+
+def test_irregular_breaths_have_the_asked_spread(rng):
+    # 2 h at 100 Hz; every breath starts at the end of an exhale, where
+    # the chest is farthest away, and is deepest halfway through
+    t = np.arange(720_000) * 0.01
+    r, rate_hz = irregular_breathing(t, 2.5, 0.25, 6e-3, 0.24, 0.30, 0.0, rng)
+    exhaled = np.flatnonzero((r[1:-1] >= r[:-2]) & (r[1:-1] > r[2:])) + 1
+    assert np.ptp(r[exhaled]) < 1e-5
+    period_s = np.diff(t[exhaled])
+    depth_m = np.array([r[a] - r[a:b].min() for a, b in pairwise(exhaled)])
+    assert len(period_s) == pytest.approx(rate_hz * 7200, abs=2)
+    # about 1800 breaths: the standard error of either cv is under 0.01
+    assert period_s.mean() == pytest.approx(4.0, rel=0.03)
+    assert period_s.std() / period_s.mean() == pytest.approx(0.24, abs=0.03)
+    assert depth_m.mean() == pytest.approx(6e-3, rel=0.03)
+    assert depth_m.std() / depth_m.mean() == pytest.approx(0.30, abs=0.03)
+
+
+def test_irregular_breathing_has_no_jumps(rng):
+    # a cosine breath peaks at pi * depth / period; none of the 50 or so
+    # here is 6 times the mean one, while a jump of 1 mm would be 100 mm/s
+    t = np.arange(20_000) * 0.01
+    r, _ = irregular_breathing(t, 2.5, 0.25, 6e-3, 0.24, 0.30, 2.0, rng)
+    speed = np.abs(np.diff(r)) / 0.01
+    assert speed.max() < 6 * np.pi * 6e-3 * 0.25

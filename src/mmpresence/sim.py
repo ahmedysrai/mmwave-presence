@@ -81,11 +81,54 @@ def if_frames(cfg, ranges_m, amplitudes, noise_std, rng):
 def breathing_range_m(t_s, range_m, rate_hz, depth_m, rng=None):
     """Chest range over time for a sinusoidal breathing pattern.
 
-    depth_m is the peak-to-peak chest displacement. Real breathing is not a
-    pure sine and drifts in rate; that is left for a later model.
+    depth_m is the peak-to-peak chest displacement. Every breath is the
+    same; irregular_breathing varies them.
     """
     phase = 0.0 if rng is None else rng.uniform(0, 2 * np.pi)
     return range_m + depth_m / 2 * np.sin(2 * np.pi * rate_hz * t_s + phase)
+
+
+def irregular_breathing(
+    t_s, range_m, rate_hz, depth_m, period_cv, depth_cv, phase_rad, rng
+):
+    """Chest range over time when no two breaths are alike.
+
+    Each breath, from one end of exhale to the next, is one cosine cycle
+    with its own period and depth: lognormal with means 1 / rate_hz and
+    depth_m and coefficients of variation period_cv and depth_cv, all
+    drawn independently. The chest is back at the same range at the end of
+    every exhale, where it is also momentarily still, so range and speed
+    are continuous from breath to breath. phase_rad places t = 0 in the first
+    breath with the convention of breathing_range_m, which this equals when
+    both cvs are 0.
+
+    Returns the ranges, (len(t_s),) in metres, and the rate that the
+    window really had in Hz: breaths gone by from t_s[0] to t_s[-1],
+    fractions included, over that time. Over a few breaths it differs from
+    rate_hz.
+
+    Ignored: the weak correlation between neighbouring breaths, inhaling
+    faster than exhaling, drift of the end-exhale level, and sighs and
+    pauses beyond the lognormal tail.
+    """
+    # mean breaths in the window, doubled plus ten so that short ones fill it
+    n = int(np.ceil(2 * rate_hz * (t_s[-1] - t_s[0]))) + 10
+    period_s = _lognormal(1 / rate_hz, period_cv, n, rng)
+    breath_depth_m = _lognormal(depth_m, depth_cv, n, rng)
+    into_first = (phase_rad / (2 * np.pi) - 0.25) % 1.0  # sine peak = end of exhale
+    starts_s = np.concatenate([[0.0], np.cumsum(period_s)])
+    starts_s += t_s[0] - into_first * period_s[0]
+    if starts_s[-1] < t_s[-1]:
+        raise ValueError(f"{n} breaths end before the window does")
+    breaths = np.interp(t_s, starts_s, np.arange(n + 1))
+    d_m = breath_depth_m[np.minimum(breaths.astype(int), n - 1)]
+    r = range_m + depth_m / 2 - d_m / 2 * (1 - np.cos(2 * np.pi * breaths))
+    return r, (breaths[-1] - breaths[0]) / (t_s[-1] - t_s[0])
+
+
+def _lognormal(mean, cv, n, rng):
+    s2 = np.log1p(cv**2)
+    return mean * np.exp(np.sqrt(s2) * rng.standard_normal(n) - s2 / 2)
 
 
 def _fan_point_ranges_m(t_s, hub_range_m, hub_height_m, rho_m, rpm, n_blades, theta0):
