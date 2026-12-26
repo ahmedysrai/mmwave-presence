@@ -15,18 +15,25 @@ windows than the default ones, which the auto cut was tuned on.
 --phase-steps reads every rate from the spectrum of the frame to frame
 phase step (breathing_rate_hz phase_steps=True), which a 2 pi slip in
 the unwrapped phase does not drag to the bottom of the band.
+--irregular gives every breath its own period and depth
+(energy_threshold.BREATH_CV) and compares with the rate the window really
+had, breaths over time. The last column is there for that: the same
+error for a rate read off the true chest range, without radar or noise,
+by the same spectral peak, which is the best this estimate can do.
 
     python experiments/breathing_rate.py
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 300
     python experiments/breathing_rate.py --lowpass 3
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
     python experiments/breathing_rate.py --phase-steps
+    python experiments/breathing_rate.py --irregular --trials 300
 """
 
 import argparse
 
 import numpy as np
 from energy_threshold import (
+    BREATH_CV,
     BREATH_SPLIT,
     FAN_RCS_M2,
     TEST_SEED,
@@ -38,24 +45,52 @@ from energy_threshold import (
 from mmpresence.cfar import motion_cfar
 from mmpresence.fmcw import range_resolution_m
 from mmpresence.rangeproc import range_axis_m, range_fft, remove_static
-from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
+from mmpresence.sim import (
+    ChirpConfig,
+    if_frames,
+    irregular_breathing,
+    two_way_amplitude,
+)
 from mmpresence.vitals import breathing_rate_hz
 
 R_MIN_M = 0.5
 N_FRAMES = 400
 
 
-def trial(cfg, kind, noise_std, rng, lowpass_hz, steps=False, window_pfa=0.01):
+def trial(
+    cfg,
+    kind,
+    noise_std,
+    rng,
+    lowpass_hz,
+    steps=False,
+    window_pfa=0.01,
+    breath_seed=None,
+):
     """(true range m, true rate Hz, estimate Hz, chosen bin m, CFAR fired,
-    estimate Hz after the low-pass, estimate Hz with the auto cut)."""
+    estimate Hz after the low-pass, estimate Hz with the auto cut, estimate
+    Hz from the true chest range). breath_seed makes the breaths irregular."""
     # scene_targets draws range then rate first for a person or pet
     peek = np.random.default_rng()
     peek.bit_generator.state = rng.bit_generator.state
-    lo, hi = BREATH_SPLIT[kind][0]
-    r0_m, rate_hz = peek.uniform(1.5, 5.0), peek.uniform(lo, hi)
+    rates_hz, depths_m = BREATH_SPLIT[kind]
+    r0_m, rate_hz = peek.uniform(1.5, 5.0), peek.uniform(*rates_hz)
 
     t = np.arange(N_FRAMES) * cfg.frame_period_s
-    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2)
+    breath_rng = None
+    if breath_seed is not None:
+        depth_m, phase_rad = peek.uniform(*depths_m), peek.uniform(0, 2 * np.pi)
+        _, rate_hz = irregular_breathing(
+            t,
+            r0_m,
+            rate_hz,
+            depth_m,
+            *BREATH_CV,
+            phase_rad,
+            np.random.default_rng(breath_seed),
+        )
+        breath_rng = np.random.default_rng(breath_seed)
+    r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath_rng=breath_rng)
     ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
     amps = np.vstack(
         [np.full((1, N_FRAMES), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
@@ -70,23 +105,31 @@ def trial(cfg, kind, noise_std, rng, lowpass_hz, steps=False, window_pfa=0.01):
     lp_hz = breathing_rate_hz(X, b, dt, lowpass_hz=lowpass_hz, phase_steps=steps)
     auto_hz = breathing_rate_hz(X, b, dt, lowpass_hz="auto", phase_steps=steps)
     fired = motion_cfar(p, N_FRAMES, window_pfa).any()
-    return r0_m, rate_hz, est_hz, range_axis_m(cfg)[first + k], fired, lp_hz, auto_hz
+    # 100 rad/m: a phase that follows the chest and never comes near a wrap
+    chest = np.exp(100j * (r[0] - r[0].mean()))[:, None]
+    chest_hz = breathing_rate_hz(chest, 0, dt, phase_steps=steps)
+    bin_m = range_axis_m(cfg)[b]
+    return r0_m, rate_hz, est_hz, bin_m, fired, lp_hz, auto_hz, chest_hz
 
 
-def summary(rows, bin_m):
+def summary(rows, bin_m, irregular):
     if len(rows) == 0:
         return "   none"
-    r0, rate, est, r_bin, _, lp, auto = rows.T
+    r0, rate, est, r_bin, _, lp, auto, chest = rows.T
     err_bpm = 60 * np.abs(est - rate)
     lp_bpm = 60 * np.abs(lp - rate)
     auto_bpm = 60 * np.abs(auto - rate)
     on_chest = np.abs(r_bin - r0) <= 1.5 * bin_m
-    return (
+    line = (
         f"{len(rows):4d}  {on_chest.mean():6.2f}  {np.median(err_bpm):7.2f}"
         f"  {(err_bpm <= 1).mean():6.2f}  {np.median(lp_bpm):7.2f}"
         f"  {(lp_bpm <= 1).mean():6.2f}  {np.median(auto_bpm):7.2f}"
         f"  {(auto_bpm <= 1).mean():6.2f}"
     )
+    if irregular:
+        chest_bpm = 60 * np.abs(chest - rate)
+        line += f"  {np.median(chest_bpm):7.2f}  {(chest_bpm <= 1).mean():6.2f}"
+    return line
 
 
 def main():
@@ -98,26 +141,40 @@ def main():
     ap.add_argument(
         "--phase-steps", action="store_true", help="rate from the phase steps"
     )
+    ap.add_argument(
+        "--irregular", action="store_true", help="period and depth vary per breath"
+    )
     args = ap.parse_args()
     cfg = ChirpConfig()
     bin_m = range_resolution_m(cfg.bandwidth_hz)
     print(
         "scene   noise  windows     n  chest  med bpm  <=1bpm"
         f"  low-passed at {args.lowpass:g} Hz   auto cut"
+        + "         true chest"
+        * args.irregular
     )
     for kind in ("person", "pet"):
         for noise_std in args.noise:
-            rng = np.random.default_rng(TEST_SEED[kind] + args.seed_offset)
+            seed = TEST_SEED[kind] + args.seed_offset
+            rng = np.random.default_rng(seed)
             rows = np.array(
                 [
-                    trial(cfg, kind, noise_std, rng, args.lowpass, args.phase_steps)
-                    for _ in range(args.trials)
+                    trial(
+                        cfg,
+                        kind,
+                        noise_std,
+                        rng,
+                        args.lowpass,
+                        args.phase_steps,
+                        breath_seed=[seed, i] if args.irregular else None,
+                    )
+                    for i in range(args.trials)
                 ]
             )
             for name, sel in [("all", slice(None)), ("CFAR", rows[:, 4] > 0)]:
                 print(
                     f"{kind:6s}  {noise_std:5.1f}  {name:7s}  "
-                    + summary(rows[sel], bin_m)
+                    + summary(rows[sel], bin_m, args.irregular)
                 )
 
 

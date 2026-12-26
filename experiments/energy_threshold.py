@@ -62,6 +62,19 @@ the paper, -6.6 dBsm: the nearer of the two measured bands to 60 GHz,
 and the lower one, so it errs against the person. It changes amplitudes
 only; every seed draws the same ranges, rates and noise as before.
 
+scene_targets can also vary the breaths within a window
+(sim.irregular_breathing), for breathing_rate.py and classifier.py
+--irregular. The spread is measured, on people awake at rest: Dellaca,
+Aliverti, Lo Mauro, Lutchen, Pedotti and Suki, "Correlated Variability in
+the Breathing Pattern and End-Expiratory Lung Volumes in Conscious
+Humans", PLoS ONE 10(3) e0116317, 2015, 16 seated adults over 35 to 40
+minutes: mean coefficient of variation 0.24 for the breath period (Table
+3) and 0.30 for the tidal volume (Table 2, whole chest wall). Tobin,
+Mador, Guenther, Lodato and Sackner, J. Appl. Physiol. 65(1) 309, 1988,
+found 0.21 for the frequency and 0.33 for the tidal volume in 65 people.
+Chest motion is taken to follow the tidal volume. Pets get the same
+numbers, which is an assumption.
+
     python experiments/energy_threshold.py --person-rcs-db -6.6
 """
 
@@ -77,6 +90,7 @@ from mmpresence.sim import (
     fan_echo,
     fan_ranges_m,
     if_frames,
+    irregular_breathing,
     two_way_amplitude,
 )
 
@@ -86,6 +100,8 @@ WALL_LOSS_DB = 3.0
 CHEST_RCS_M2 = 0.5
 # all-pose mean, 76-81 GHz (Schubert et al. IRS 2013, NOTES 2026-12-09)
 PERSON_RCS_MEASURED_DB = -6.6
+# breath to breath, period and depth (Dellaca et al. 2015, Tables 3 and 2)
+BREATH_CV = (0.24, 0.30)
 PET_RCS_M2 = 0.05
 FAN_RCS_M2 = 0.02
 # breathing rate (Hz) and peak-to-peak chest depth (m) ranges per scene
@@ -113,6 +129,7 @@ def scene_targets(
     breath=BREATH_SPLIT,
     rcs_db=None,
     person_rcs_db=None,
+    breath_rng=None,
 ):
     """Ranges and amplitudes, (n_targets, n_frames), of the moving targets.
 
@@ -121,7 +138,10 @@ def scene_targets(
     seed gives the same range under either. rcs_db, if given, maps them to
     a (lo, hi) dBsm range drawn per window after those; None keeps
     CHEST_RCS_M2 and PET_RCS_M2. person_rcs_db replaces CHEST_RCS_M2 with
-    a fixed dBsm value and cannot be used with rcs_db.
+    a fixed dBsm value and cannot be used with rcs_db. breath_rng, if
+    given, draws a period and a depth for every breath around the
+    window's, with BREATH_CV; rng is used the same way with or without
+    it, so the noise and everything else stay the same.
     """
     if rcs_db is not None and person_rcs_db is not None:
         raise ValueError("rcs_db draws the person RCS; drop person_rcs_db")
@@ -130,9 +150,14 @@ def scene_targets(
     if kind in ("person", "pet"):
         (f_lo, f_hi), (d_lo, d_hi) = breath[kind]
         r0 = rng.uniform(1.5, 5.0)
-        r = breathing_range_m(
-            t, r0, rng.uniform(f_lo, f_hi), rng.uniform(d_lo, d_hi), rng
-        )
+        rate_hz, depth_m = rng.uniform(f_lo, f_hi), rng.uniform(d_lo, d_hi)
+        if breath_rng is None:
+            r = breathing_range_m(t, r0, rate_hz, depth_m, rng)
+        else:
+            phase_rad = rng.uniform(0, 2 * np.pi)
+            r, _ = irregular_breathing(
+                t, r0, rate_hz, depth_m, *BREATH_CV, phase_rad, breath_rng
+            )
         if rcs_db is None:
             rcs_m2 = CHEST_RCS_M2 if kind == "person" else PET_RCS_M2
             if kind == "person" and person_rcs_db is not None:

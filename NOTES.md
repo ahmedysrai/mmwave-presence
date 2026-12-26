@@ -1435,3 +1435,37 @@ hardest to default 1765 -> 1811 of 1842, default to hardest 1413 -> 1487
 of 1771. Both kernel numbers are about 10 below the ones from 12-23 with
 the plain rate (1821 and 1500), so the new features carry over to a
 different scene slightly worse.
+
+## 2026-12-26
+
+Every breath so far had the same period and depth. `sim.irregular_breathing`
+draws both per breath, lognormal, with the spread measured on people awake
+at rest (Dellaca et al. 2015: coefficient of variation 0.24 for the period
+and 0.30 for the tidal volume; Tobin et al. 1988 found 0.21 for the
+frequency and 0.33). The full references are in energy_threshold.py. Pets
+get the same spread, for want of a number.
+
+The rate to compare with is now the one the window had, breaths gone by
+over time, since 4 to 7 uneven breaths do not average to the drawn rate.
+`breathing_rate.py --trials 300`, with and without `--irregular`, share
+within 1 breath a minute on the windows CFAR flags, auto cut. "True chest"
+is the same spectral peak on the simulated chest range itself, no radar and
+no noise:
+
+                       steady    irregular   irregular,      irregular,
+                                             --phase-steps   true chest
+    person    0.1       1.00       0.50         0.52            0.52
+              0.3       0.99       0.45         0.49            0.52
+              1.0       0.82       0.33         0.45            0.48
+    pet       0.1       0.87       0.30         0.32            0.34
+              0.3       0.75       0.20         0.27            0.34
+
+The radar is not the problem. At noise 0.1 the chest phase gives the same
+answer as the chest itself, and both are off by a median of 1 breath a
+minute for people. When the periods differ the spectrum has no single line
+at the mean rate but a hump, and its highest point probably follows the
+deepest breaths (not checked). So the 98 to 100 % measured so far
+was the estimator on a signal that suits it.
+
+Counting breaths in the phase should do better, since the rate is defined
+by the count. Not tried yet.
