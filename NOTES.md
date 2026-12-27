@@ -1486,3 +1486,44 @@ it back. The largest single change is pets at 0.1 on the hardest scene,
 move, the depth moves by a median of 0.3 to 0.7 mm and the phase-step
 rate by 1.5 to 2.2 breaths a minute, all less than the spread within a
 class. The defaults stay on steady breathing, so the tables hold.
+
+## 2026-12-27
+
+Counting breaths, as planned yesterday. `vitals.counted_rate_hz` finds the
+turning points of the band-passed phase and divides the half breaths
+between the first and the last by the time between them. Share within 1
+breath a minute on the windows CFAR flags, `breathing_rate.py --trials
+300`, peak (auto cut) -> counted. Tuned on the default seeds, so
+`--seed-offset 777` is the column to believe:
+
+                     steady                        --irregular
+                     default       offset 777      default       offset 777
+    person    0.1    1.00 -> 1.00  1.00 -> 1.00    0.50 -> 0.96  0.54 -> 0.97
+              0.3    0.99 -> 0.96  0.95 -> 0.97    0.45 -> 0.85  0.48 -> 0.83
+              1.0    0.82 -> 0.83  0.85 -> 0.88    0.33 -> 0.71  0.39 -> 0.67
+    pet       0.1    0.87 -> 0.84  0.87 -> 0.85    0.30 -> 0.76  0.28 -> 0.75
+              0.3    0.75 -> 0.71  0.72 -> 0.68    0.20 -> 0.62  0.23 -> 0.57
+
+On the true chest range with irregular breaths the count gets 0.97, where
+the peak gets 0.54 for people and 0.35 for pets, so what the count still
+loses is noise and slips. On steady breathing it costs pets 2 to 4 points
+and its median error is larger (0.12 against 0.04 breaths a minute at
+noise 0.1), since only two turning points set the time.
+
+Tried on the same cached phases, default seeds, mean share over the five
+irregular rows above:
+
+- Threshold on a turn of 0.1 to 0.3 of the swing, upper band edge 1.0 or
+  1.25 Hz, lower edge none, 0.05 or 0.1 Hz. 0.2, 1.0 and 0.1 were best at
+  0.78; without the lower edge 0.76 at best.
+- Working out the fraction of a breath at each end from the phase (an
+  arccos of the swing) instead of leaving the ends out: worse even without
+  noise, 0.87 against 0.95 for people at a threshold of 0.3, since the
+  depth of the cut breath is not known.
+- The turns of the analytic signal (Hilbert) after a 0.08 to 0.8 Hz
+  band-pass: 0.36, no better than the peak.
+- A running median over the phase steps to take out the slips, before
+  counting: 0.75 at best with no band-pass.
+
+The classifier still uses the phase-step peak. Whether the counted rate
+helps it on irregular breaths is not measured.

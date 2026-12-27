@@ -15,11 +15,13 @@ windows than the default ones, which the auto cut was tuned on.
 --phase-steps reads every rate from the spectrum of the frame to frame
 phase step (breathing_rate_hz phase_steps=True), which a 2 pi slip in
 the unwrapped phase does not drag to the bottom of the band.
+The "counted" columns are vitals.counted_rate_hz, breaths counted in the
+phase instead of a spectral peak, with the auto cut.
 --irregular gives every breath its own period and depth
 (energy_threshold.BREATH_CV) and compares with the rate the window really
-had, breaths over time. The last column is there for that: the same
+had, breaths over time. The last columns are there for that: the same
 error for a rate read off the true chest range, without radar or noise,
-by the same spectral peak, which is the best this estimate can do.
+by the same spectral peak and by counting, which is the best each can do.
 
     python experiments/breathing_rate.py
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 300
@@ -51,7 +53,7 @@ from mmpresence.sim import (
     irregular_breathing,
     two_way_amplitude,
 )
-from mmpresence.vitals import breathing_rate_hz
+from mmpresence.vitals import breathing_rate_hz, counted_rate_hz
 
 R_MIN_M = 0.5
 N_FRAMES = 400
@@ -68,8 +70,9 @@ def trial(
     breath_seed=None,
 ):
     """(true range m, true rate Hz, estimate Hz, chosen bin m, CFAR fired,
-    estimate Hz after the low-pass, estimate Hz with the auto cut, estimate
-    Hz from the true chest range). breath_seed makes the breaths irregular."""
+    estimate Hz after the low-pass, estimate Hz with the auto cut, counted
+    Hz, peak and counted Hz from the true chest range). breath_seed makes
+    the breaths irregular."""
     # scene_targets draws range then rate first for a person or pet
     peek = np.random.default_rng()
     peek.bit_generator.state = rng.bit_generator.state
@@ -104,31 +107,37 @@ def trial(
     est_hz = breathing_rate_hz(X, b, dt, phase_steps=steps)
     lp_hz = breathing_rate_hz(X, b, dt, lowpass_hz=lowpass_hz, phase_steps=steps)
     auto_hz = breathing_rate_hz(X, b, dt, lowpass_hz="auto", phase_steps=steps)
+    count_hz = counted_rate_hz(X, b, dt)
     fired = motion_cfar(p, N_FRAMES, window_pfa).any()
     # 100 rad/m: a phase that follows the chest and never comes near a wrap
     chest = np.exp(100j * (r[0] - r[0].mean()))[:, None]
     chest_hz = breathing_rate_hz(chest, 0, dt, phase_steps=steps)
+    chest_count_hz = counted_rate_hz(chest, 0, dt, lowpass_hz=None)
     bin_m = range_axis_m(cfg)[b]
-    return r0_m, rate_hz, est_hz, bin_m, fired, lp_hz, auto_hz, chest_hz
+    return (
+        r0_m,
+        rate_hz,
+        est_hz,
+        bin_m,
+        fired,
+        lp_hz,
+        auto_hz,
+        count_hz,
+        chest_hz,
+        chest_count_hz,
+    )
 
 
 def summary(rows, bin_m, irregular):
     if len(rows) == 0:
         return "   none"
-    r0, rate, est, r_bin, _, lp, auto, chest = rows.T
-    err_bpm = 60 * np.abs(est - rate)
-    lp_bpm = 60 * np.abs(lp - rate)
-    auto_bpm = 60 * np.abs(auto - rate)
-    on_chest = np.abs(r_bin - r0) <= 1.5 * bin_m
-    line = (
-        f"{len(rows):4d}  {on_chest.mean():6.2f}  {np.median(err_bpm):7.2f}"
-        f"  {(err_bpm <= 1).mean():6.2f}  {np.median(lp_bpm):7.2f}"
-        f"  {(lp_bpm <= 1).mean():6.2f}  {np.median(auto_bpm):7.2f}"
-        f"  {(auto_bpm <= 1).mean():6.2f}"
-    )
-    if irregular:
-        chest_bpm = 60 * np.abs(chest - rate)
-        line += f"  {np.median(chest_bpm):7.2f}  {(chest_bpm <= 1).mean():6.2f}"
+    r0, rate, est, r_bin, _, lp, auto, count, chest, chest_count = rows.T
+    line = f"{len(rows):4d}  {(np.abs(r_bin - r0) <= 1.5 * bin_m).mean():6.2f}"
+    ests = [est, lp, auto, count] + [chest, chest_count] * irregular
+    for e in ests:
+        # no rate (nan from the count) is a miss
+        err_bpm = np.nan_to_num(60 * np.abs(e - rate), nan=np.inf)
+        line += f"  {np.median(err_bpm):7.2f}  {(err_bpm <= 1).mean():6.2f}"
     return line
 
 
@@ -149,8 +158,8 @@ def main():
     bin_m = range_resolution_m(cfg.bandwidth_hz)
     print(
         "scene   noise  windows     n  chest  med bpm  <=1bpm"
-        f"  low-passed at {args.lowpass:g} Hz   auto cut"
-        + "         true chest"
+        f"  low-passed at {args.lowpass:g} Hz   auto cut         counted"
+        + "          true chest       chest counted"
         * args.irregular
     )
     for kind in ("person", "pet"):
