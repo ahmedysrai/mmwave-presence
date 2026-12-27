@@ -3,12 +3,18 @@ import pytest
 
 from mmpresence.fmcw import C_MPS, range_resolution_m
 from mmpresence.rangeproc import range_fft
-from mmpresence.sim import ChirpConfig, breathing_range_m, if_frames
+from mmpresence.sim import (
+    ChirpConfig,
+    breathing_range_m,
+    if_frames,
+    irregular_breathing,
+)
 from mmpresence.vitals import (
     auto_lowpass_hz,
     breath_depth_m,
     breathing_rate_hz,
     chest_phase_rad,
+    counted_rate_hz,
     doppler_spread_hz,
     phase_slips,
     picked_depth_m,
@@ -313,3 +319,56 @@ def test_picked_depth_reads_deep_and_shallow_breaths_in_noise():
         other = np.median([breath_depth_m(x, b, cfg, line_hz=line_hz) for x in X])
         assert picked == pytest.approx(depth_m, rel=0.1)
         assert abs(other / depth_m - 1) > 0.15
+
+
+def phase_profile(phase_rad):
+    return np.exp(1j * phase_rad)[:, None]
+
+
+@pytest.mark.parametrize("rate_hz", [0.21, 0.33, 0.55])
+@pytest.mark.parametrize("start_rad", [0.0, 1.3, 4.0])
+def test_counted_rate_of_steady_breathing(rate_hz, start_rad):
+    t = np.arange(400) * 0.05
+    X = phase_profile(8 * np.sin(2 * np.pi * rate_hz * t + start_rad))
+    assert counted_rate_hz(X, 0, 0.05) == pytest.approx(rate_hz, abs=0.007)
+
+
+def test_counted_rate_follows_breaths_of_unequal_length():
+    # one deep 6 s breath among five shallow 2.8 s ones: 6 breaths in 20 s.
+    # The deep one owns the spectrum and takes the peak below 0.2 Hz.
+    t = np.arange(400) * 0.05
+    starts_s = np.array([0, 2.8, 5.6, 11.6, 14.4, 17.2, 20.0])
+    breaths = np.interp(t, starts_s, np.arange(7))
+    depth_rad = np.array([4, 4, 14, 4, 4, 4])[np.minimum(breaths.astype(int), 5)]
+    X = phase_profile(depth_rad / 2 * (1 - np.cos(2 * np.pi * breaths)))
+    assert breathing_rate_hz(X, 0, 0.05) < 0.2
+    assert counted_rate_hz(X, 0, 0.05) == pytest.approx(0.3, abs=1 / 60)
+
+
+def test_counted_rate_ignores_a_ripple_on_the_breath():
+    # the 0.8 Hz ripple is inside the band-pass and curves the phase more
+    # than the breath does, so it adds small turns at the ends of the breath
+    t = np.arange(400) * 0.05
+    breath = 8 * np.sin(2 * np.pi * 0.25 * t)
+    X = phase_profile(breath + 1.2 * np.sin(2 * np.pi * 0.8 * t))
+    assert counted_rate_hz(X, 0, 0.05) == pytest.approx(0.25, abs=1 / 60)
+
+
+def test_counted_rate_on_irregular_chest_through_the_radar():
+    cfg = ChirpConfig()
+    t = np.arange(400) * cfg.frame_period_s
+    err_bpm = []
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        r, rate_hz = irregular_breathing(t, 2.5, 0.3, 0.006, 0.24, 0.3, 1.0, rng)
+        X = chest_profiles(cfg, r, noise_std=0.5, seed=seed)
+        est = counted_rate_hz(X, chest_bin(cfg, 2.5), cfg.frame_period_s)
+        err_bpm.append(60 * abs(est - rate_hz))
+    assert np.sum(np.array(err_bpm) <= 1) >= 18
+
+
+def test_counted_rate_is_nan_without_two_turns():
+    # half a breath in the window: a ramp with one bend
+    t = np.arange(100) * 0.05
+    X = phase_profile(3 * np.sin(2 * np.pi * 0.05 * t))
+    assert np.isnan(counted_rate_hz(X, 0, 0.05))

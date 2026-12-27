@@ -3,7 +3,8 @@
 Chest motion of a few mm moves the echo by a fraction of a 4.9 cm range
 bin, so the bin's amplitude hardly changes, but its phase turns by
 4 pi dR / lambda: about 21 rad for 8 mm at 60 GHz. The breathing rate is
-the main spectral line of that phase after unwrapping.
+the main spectral line of that phase after unwrapping, or, for breaths
+of unequal length, the number of them over the time they took.
 
 The phase is taken from the raw profile, without remove_static: taking off
 the slow-time mean of a signal whose phase swings by many radians would
@@ -130,6 +131,69 @@ def breathing_rate_hz(
     f_hz = np.fft.rfftfreq(n_fft, frame_period_s)
     inside = (f_hz >= band_hz[0]) & (f_hz <= band_hz[1])
     return f_hz[inside][np.argmax(spec[inside])]
+
+
+def counted_rate_hz(
+    profiles,
+    bin_idx,
+    frame_period_s,
+    band_hz=(0.1, 1.0),
+    turn_frac=0.2,
+    lowpass_hz="auto",
+):
+    """Breathing rate from counting breaths in the phase of one range bin.
+
+    The spectral peak of breathing_rate_hz needs breaths of equal length.
+    When period and depth change from breath to breath the spectrum is a
+    hump and its top is not the mean rate (NOTES 12-26). Here the turning
+    points of the phase, end of inhale and end of exhale, are found and
+    the rate is half breaths between the first and the last of them over
+    the time between them. The parts of a breath before the first and
+    after the last turn are left out, which takes them to run at the mean
+    rate of the rest.
+
+    The phase has a straight line taken off and goes through a 2nd order
+    Butterworth band-pass over band_hz, forwards and backwards. The lower
+    edge flattens the staircase that 2 pi slips leave, the upper
+    one the noise that would add turns. A turn counts once the phase has
+    come back from it by turn_frac of the swing, 2 sqrt(2) times the
+    std, so a breath much shallower than the rest is not counted. band_hz and turn_frac were picked on
+    the default breathing_rate.py windows (NOTES 12-27). lowpass_hz is as
+    in breathing_rate_hz.
+
+    Returns nan with fewer than two turns.
+    """
+    if lowpass_hz == "auto":
+        lowpass_hz = auto_lowpass_hz(profiles, bin_idx, frame_period_s)
+    phi = chest_phase_rad(profiles, bin_idx, frame_period_s, lowpass_hz)
+    k = np.arange(len(phi))
+    phi = phi - np.polyval(np.polyfit(k, phi, 1), k)
+    sos = butter(2, band_hz, "bandpass", fs=1 / frame_period_s, output="sos")
+    phi = sosfiltfilt(sos, phi)
+    turns = _turning_points(phi, turn_frac * 2 * np.sqrt(2) * phi.std())
+    if len(turns) < 2:
+        return np.nan
+    return (len(turns) - 1) / 2 / ((turns[-1] - turns[0]) * frame_period_s)
+
+
+def _turning_points(x, back):
+    """Indices of alternating maxima and minima that x comes back from by
+    more than `back`. The first sample is never one."""
+    turns = []
+    hi = lo = 0
+    rising = None  # not known until x has moved by `back`
+    for i in range(1, len(x)):
+        if x[i] > x[hi]:
+            hi = i
+        if x[i] < x[lo]:
+            lo = i
+        if rising is not False and x[i] < x[hi] - back:
+            turns.append(hi)
+            rising, lo = False, i
+        elif rising is not True and x[i] > x[lo] + back:
+            turns.append(lo)
+            rising, hi = True, i
+    return [i for i in turns if i > 0]
 
 
 def phase_slips(
