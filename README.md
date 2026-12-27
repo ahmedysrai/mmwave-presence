@@ -43,19 +43,22 @@ CFAR is set for 1 %.
   called people.
 - Breathing is a steady sine, nobody shifts in their seat, and there is
   no multipath. Letting each breath differ as it does in resting adults
-  costs the classifier under 1 window in 100, but it breaks the breathing
-  rate (below). The classifier is tested on the same simulator it was
+  costs the classifier under 1 window in 100 and the breathing rate rather
+  more (below). The classifier is tested on the same simulator it was
   fitted on, so none of these numbers include a mismatch with a real
   room.
 
 ## Breathing rate and the fan
 
-The breathing rate is read from the phase of the chest's range bin. For
-people that CFAR finds, it is within 1 breath a minute every time at noise
-0.1, 98 % of the time at 0.3 and 82 % at 1.0. That is for steady
-breathing. When the period and depth change from breath to breath by the
-amounts measured in resting adults, it drops to 50 %, 45 % and 33 %,
-because the estimate looks for a single spectral line and there is none.
+The breathing rate is read from the phase of the chest's range bin by
+counting breaths: the turning points of the phase, over the time between
+the first and the last. For people that CFAR finds, with the period and
+depth changing from breath to breath as measured in resting adults, it is
+within 1 breath a minute 97 % of the time at noise 0.1, 83 % at 0.3 and
+67 % at 1.0. The highest peak of the phase spectrum gets 54, 48 and 39 %
+on the same windows, because uneven breaths have no single spectral line.
+When people breathe perfectly steadily the two are within 3 points of each
+other.
 
 A fan is told apart by its Doppler spectrum. The blades flash past much
 faster than the 20 Hz chirp rate can follow, so their echo aliases over
@@ -80,8 +83,8 @@ python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs --plot
 python experiments/classifier.py --empty 3000
 
 python experiments/energy_threshold.py   # motion only, about 1 min
-python experiments/breathing_rate.py     # about 15 s
-python experiments/breathing_rate.py --irregular --trials 300
+# the breathing rate, about 40 s
+python experiments/breathing_rate.py --irregular --trials 300 --seed-offset 777
 python experiments/fan_spectrum.py       # the Doppler figure, about 15 s
 ```
 

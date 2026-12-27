@@ -97,6 +97,15 @@ slips too, by dropping to the bottom of the band, so the slip count goes
 in as a feature of its own. The two together beat the plain rate on windows
 nothing had used before (known limits, below).
 
+**Counting breaths when the rate itself is wanted.** The spectral peak is
+the right tool for a steady sine, but breaths of unequal length have no
+single line. `vitals.counted_rate_hz` finds where the phase turns, at the
+end of each inhale and exhale, and divides the breaths between the first
+and last turn by the time between them. A 0.1 to 1 Hz band-pass comes
+first, to flatten the staircase from slips and stop noise from adding
+turns, and a turn has to be followed by a move of 0.2 of the swing to
+count. The classifier does not use it.
+
 **A softmax behind the gate, not a four-class model.** A softmax over
 empty, person, pet and fan balances the classes and nothing else, so it
 cannot promise a false alarm rate for empty rooms. CFAR can. The
@@ -228,9 +237,22 @@ minute of the simulated rate on CFAR-flagged windows for 100 % at 0.1,
 `python experiments/breathing_rate.py` (about 15 s). The auto cut was
 tuned on these windows; NOTES.md (2026-12-01) has it on held-out ones,
 from `--seed-offset 777`. This is the plain rate; `--phase-steps` gives
-the one the classifier uses. All of it holds for steady breathing only:
-with `--irregular --trials 300` the share for people falls to 50 % at
-0.1, 45 % at 0.3 and 33 % at 1.0 (known limits, below).
+the one the classifier uses. All of it holds for steady breathing only.
+
+With breaths that differ, counting them is much better than the peak.
+Within 1 breath a minute on flagged windows, `python
+experiments/breathing_rate.py --irregular --trials 300 --seed-offset 777`
+(about 40 s; the counting was tuned on the default seeds):
+
+| noise | people, peak | people, counted | pets, peak | pets, counted |
+|------:|-------------:|----------------:|-----------:|--------------:|
+| 0.1   | 54 %         | 97 %            | 28 %       | 75 %          |
+| 0.3   | 48 %         | 83 %            | 23 %       | 57 %          |
+| 1.0   | 39 %         | 67 %            | 6 %        | 11 %          |
+
+The last pet row is only 18 windows. On steady breathing (the same command
+without `--irregular`) the count is within 3 points of the peak for people,
+at 100, 97 and 88 %, and 2 to 4 points behind it for pets at 0.1 and 0.3.
 
 The classifier, gated by CFAR, on the default scene:
 
@@ -314,14 +336,14 @@ RCS, and nobody moves other than by breathing. The radar has one receive
 channel and no angle, so two targets at the same range would merge into
 one bin, and every window holds at most one target anyway.
 
-The breathing rate is poor when breaths differ. The estimate is the
-highest point of the phase spectrum, and with periods and depths that
-vary as they do in resting adults the spectrum has no single line at the
-mean rate. The same peak taken on the simulated chest motion itself, with
-no radar and no noise, is within 1 breath a minute of the breaths that
-went by for only 52 % of people and 34 % of pets, so more signal will not
-fix it; a different estimate might. `python experiments/breathing_rate.py
---irregular --trials 300` (last column).
+The breathing rate from the spectral peak is poor when breaths differ: even
+on the simulated chest motion itself, with no radar and no noise, it is
+within 1 breath a minute for only 54 % of people and 35 % of pets. The
+counted rate gets 97 % of both there, so what it still loses behind the
+wall comes from noise and phase slips, and there more signal would help.
+Neither has met a sigh, a pause or a person who moves
+(`breathing_rate.py --irregular --trials 300 --seed-offset 777`, last
+columns).
 
 The classifier hardly notices, since its other features change little. On
 300 windows per scene and noise, with irregular breaths in the counted
@@ -375,6 +397,5 @@ wanted.
 
 ## Next steps
 
-- Estimate the rate by counting breaths in the phase instead of from the
-  spectral peak, and measure it on irregular breathing next to the
-  peak.
+- Try the counted rate as a classifier feature on irregular breathing, in
+  place of the phase-step peak or next to it.
