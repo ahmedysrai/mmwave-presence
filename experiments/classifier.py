@@ -49,6 +49,10 @@ weights. It works with --compare too. --compare models counts the two
 the same paired way on the default features, linear first, next to the
 linear softmax with a hundredth of the penalty, which shows how much of
 the kernel's gain is only the penalty.
+--compare rates counts the default features against the same set with
+the counted rate (vitals.counted_rate_hz) in place of the phase-step
+rate, with both, and with neither. The counted rate is much the better reading of
+uneven breaths, so this one is meant for --irregular.
 
 In an empty room the spread, depth, rate and slips are read off whatever
 noise bin is strongest; they are numbers like any other, and the
@@ -100,6 +104,7 @@ included, is the same as without the flag.
     python experiments/classifier.py --overlap --rcs --rcs-overlap --linear
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare models
     python experiments/classifier.py --overlap --rcs --rcs-overlap --irregular
+    python experiments/classifier.py --irregular --trials 300 --compare rates  # about 6 min
 
 --empty N draws N empty windows per noise level from the counted seed
 and prints how many raise an alarm, with a 95 % Clopper-Pearson
@@ -151,6 +156,7 @@ from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
 from mmpresence.vitals import (
     breath_depth_m,
     breathing_rate_hz,
+    counted_rate_hz,
     doppler_spread_hz,
     phase_slips,
     picked_depth_m,
@@ -168,6 +174,7 @@ FEATURES = [
     "rate steps",
     "depth line",
     "depth picked",
+    "rate counted",
 ]
 # --compare: feature columns of each set, before --rcs adds column 5
 COMPARE = {
@@ -180,6 +187,13 @@ COMPARE = {
     "picked depth": [0, 1, 2, 9, 4],
 }
 DEFAULT_SET = "steps+slips"
+# --compare rates: the default set against the counted rate
+COMPARE_RATES = {
+    "steps+slips": [0, 1, 2, 3, 7, 6],
+    "counted+slips": [0, 1, 2, 3, 10, 6],
+    "both+slips": [0, 1, 2, 3, 7, 10, 6],
+    "no rate": [0, 1, 2, 3, 6],
+}
 KERNEL_L2 = 1e-5  # with width 2, by cross-validation on the fit seeds
 R_MIN_M = 0.5
 N_FRAMES = 400
@@ -225,6 +239,7 @@ def window_features(
     else:
         true_db = np.nan
     rate_hz = breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto")
+    counted_hz = counted_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto")
     features = [
         10 * np.log10(p.max() / np.median(p)),
         10 * np.log10(max(score[far].max(), 1.0)),
@@ -240,6 +255,8 @@ def window_features(
         * 60,
         breath_depth_m(X, b, cfg, line_hz=rate_hz) * 1e3,
         picked_depth_m(X, b, cfg, rate_hz) * 1e3,
+        # nan when the phase turns less than twice: no breaths, rate 0
+        np.nan_to_num(counted_hz) * 60,
     ]
     return energy, fired, features, true_db
 
@@ -255,7 +272,7 @@ def dataset(
     person_db=None,
     irregular=False,
 ):
-    """Features (n, 10), motion energy, CFAR flag, scene label, noise and
+    """Features (n, 11), motion energy, CFAR flag, scene label, noise and
     true RCS in dBsm (nan for empty and fan) of every window. irregular
     varies the breaths, the same way at every noise level."""
     x, energy, gate, y, noise, true_db = [], [], [], [], [], []
@@ -350,10 +367,11 @@ def model_choice(args):
 
 
 def compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new):
-    """Fit the gated classifier on each COMPARE feature set, or each of
-    three models on the default set, and count them on the same windows.
+    """Fit the gated classifier on each COMPARE or COMPARE_RATES feature
+    set, or each of three models on the default set, and count them on the
+    same windows.
     Each one's right count per scene and noise, and against the first
-    (plain rate, or linear model): windows only the first got right, only
+    (plain rate, default set or linear model): windows only the first got right, only
     the other got right, and the exact two-sided p of that split
     (paired_sign_test). The CFAR gate is the same for all, so empty rows
     and gate losses match and the differences are all in the softmax."""
@@ -366,7 +384,8 @@ def compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new):
         }
     else:
         fit, l2 = model_choice(args)
-        fits = {name: (cols, fit, l2) for name, cols in COMPARE.items()}
+        sets = COMPARE_RATES if args.compare == "rates" else COMPARE
+        fits = {name: (cols, fit, l2) for name, cols in sets.items()}
     rights = {}
     sel = g_fit & (y_fit > 0)
     for name, (cols, fit, l2) in fits.items():
@@ -551,9 +570,10 @@ def main():
         "--compare",
         nargs="?",
         const="features",
-        choices=["features", "models"],
-        help="fit each COMPARE feature set, or the linear and kernel models, "
-        "on the same windows, paired counts",
+        choices=["features", "rates", "models"],
+        help="fit each COMPARE feature set, the default set with the counted "
+        "rate, or the linear and kernel models, on the same windows, paired "
+        "counts",
     )
     ap.add_argument(
         "--irregular",
