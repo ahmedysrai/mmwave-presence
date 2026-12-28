@@ -354,6 +354,15 @@ default scene (steady: 1800 of 1842) and 1618 of 1770 on the hardest
 `--irregular` for both, with `--overlap --rcs --rcs-overlap` for the
 hardest scene (about 6 min each).
 
+The counted rate does not improve it either, although it reads uneven
+breaths far better. With irregular breaths throughout, putting it in place
+of the phase-step rate gives 1796 instead of 1792 on the default scene and
+1629 instead of 1619 on the hardest, both within chance (paired test, p =
+0.54 and 0.25). The rate matters little here: with no rate at all the
+counts are 1762 and 1615. `python experiments/classifier.py --trials 300
+--irregular --compare rates`, with `--overlap --rcs --rcs-overlap` for the
+hardest scene (about 6 min each).
+
 The kernel softmax was picked over the linear one on the same simulator
 it was fitted on, which suits a flexible model more than a simple one. On
 300 windows per scene and noise it gets 1633 of the 1771 windows past
@@ -397,5 +406,6 @@ wanted.
 
 ## Next steps
 
-- Try the counted rate as a classifier feature on irregular breathing, in
-  place of the phase-step peak or next to it.
+- Send several chirps per frame and average them, to lift the weak pets
+  that CFAR misses now. They are the largest loss, and no change after the
+  gate can bring them back.

@@ -1527,3 +1527,41 @@ irregular rows above:
 
 The classifier still uses the phase-step peak. Whether the counted rate
 helps it on irregular breaths is not measured.
+
+## 2026-12-28
+
+The counted rate in the classifier. `classifier.py --compare rates` fits
+the default features, the same with the counted rate in place of the
+phase-step rate, with both, and with no rate at all. `--trials 300`, seed
+offset 777, right past the gate (only the default right / only this one
+right, p):
+
+                             steps+slips   counted+slips      both+slips         no rate
+    default scene
+      steady                 1800          1797 (14/11 .69)   1804 (4/8 .39)     1775 (35/10 <.001)
+      --irregular            1792          1796 (10/14 .54)   1793 (8/9 1.0)     1762 (47/17 <.001)
+      --irregular counted    1792          1789 (16/13 .71)   1790 (9/7 .80)     -
+    --overlap --rcs --rcs-overlap
+      steady                 1633          1614 (32/13 .007)  1625 (25/17 .28)   1616 (37/20 .03)
+      --irregular            1619          1629 (26/36 .25)   1621 (20/22 .88)   1615 (33/29 .70)
+      --irregular counted    1618          1615 (35/32 .81)   1609 (28/19 .24)   -
+
+(of 1842 and 1847 windows on the default scene, 1771 and 1770 on the
+hardest.) A dash is not run.
+
+The counted rate does not help. On irregular breaths it is within 1 breath
+a minute for 97 % of people at noise 0.1 against 54 % for the plain peak,
+yet swapping it in for the phase-step rate moves the total by 4 and 10
+windows, no more than chance. On the hardest scene with steady
+breathing it is worse, by 19.
+
+The last column shows why there was little to gain. Without any rate the
+classifier loses 25 to 30 windows of about 1845 on the default scene,
+where people always breathe slower than pets, and 4 to 17 of 1770 on the
+hardest, where the two ranges overlap and a person and a pet can both
+breathe at 0.3 Hz. The other features do most of the work, so a better
+reading of the rate probably cannot add much either.
+
+The phase-step rate stays in the classifier, and the counted rate stays
+the one to read when the rate itself is wanted. Nothing was picked from
+this table, so no fresh seed offset was spent on it.
