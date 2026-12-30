@@ -223,6 +223,23 @@ fans. `python experiments/energy_threshold.py` (default seeds, about
 100 empty rooms at 3.0; CFAR over range fires on none and still finds
 12 people. `python experiments/cfar_range.py` (about 45 s).
 
+Averaging several chirps at the start of each frame
+(`rangeproc.average_chirps`) lifts what CFAR finds. Windows flagged, with
+the same 100 windows per scene in every column:
+
+| noise | people, 1 / 4 / 16 chirps | pets, 1 / 4 / 16 | fans, 1 / 4 / 16 |
+|------:|--------------------------:|-----------------:|-----------------:|
+| 0.3   | 100 / 100 / 100           | 46 / 84 / 100    | 99 / 99 / 59     |
+| 1.0   | 48 / 87 / 100             | 7 / 22 / 57      | 10 / 26 / 4      |
+| 3.0   | 10 / 33 / 63              | 2 / 1 / 13       | 0 / 1 / 2        |
+
+A chest stands still over the 1 ms that 16 chirps take, so only the noise
+averages out. A fan blade does not: when it lies across the line of sight
+and returns the most, it moves at several m/s along it, its phase turns
+within the burst, and the mean cancels most of its echo. Empty rooms stay
+at 0 to 2 in 100. `python experiments/cfar_range.py --chirps 1 4 16`
+(about 11 min). Every other number here uses one chirp per frame.
+
 Against fans, the low-band score with `--pool 8` and its threshold at the 99th
 percentile of 1000 empty rooms passes no fan at any noise level and
 keeps 100 people at 0.1 and 49 at 1.0 (energy: 51). It fires on 2 of the
@@ -317,8 +334,10 @@ and need no change.
 Weak pets are the largest loss. At noise 0.3 CFAR misses 59 of 100 pets
 on the default scene, and with `--rcs-overlap` 25 of the 31 pets drawn
 under -15 dBsm. Nothing after the gate sees those windows, so a better
-classifier cannot get them back; only more signal can (more chirps per
-frame, more receive channels, a longer window).
+classifier cannot get them back; only more signal can. Four chirps per
+frame take the pets found at 0.3 from 46 to 84 of 100 on the default seeds
+(results above), but the classifier has not been run on them. More receive
+channels or a longer window would add signal too.
 
 Person against pet at the same RCS rests on depth and rate. In the
 shared -10 to -5 dBsm band the classifier gets 53 of 58 people and 29 of
@@ -406,6 +425,6 @@ wanted.
 
 ## Next steps
 
-- Send several chirps per frame and average them, to lift the weak pets
-  that CFAR misses now. They are the largest loss, and no change after the
-  gate can bring them back.
+- Fit and count the classifier on averaged chirps. CFAR finds far more
+  pets with 4 or 16 of them, and the fans that are left are fainter, so
+  what matters is how many of each the classifier then names correctly.

@@ -1565,3 +1565,40 @@ reading of the rate probably cannot add much either.
 The phase-step rate stays in the classifier, and the counted rate stays
 the one to read when the rate itself is wanted. Nothing was picked from
 this table, so no fresh seed offset was spent on it.
+
+## 2026-12-30
+
+Several chirps per frame. `ChirpConfig.chirps_per_frame` and
+`chirp_period_s` (60 us, assumed) put a short burst at the start of each
+50 ms frame, every target moves on between the chirps, and
+`rangeproc.average_chirps` takes the coherent mean before the range FFT.
+Windows flagged by CFAR out of 100, `cfar_range.py --chirps 1 4 16`
+(default scene and seeds; the three rows of a noise level share their
+windows and noise):
+
+    noise   chirps   empty   person   pet   fan
+    0.3      1       1       100       46    99
+             4       2       100       84    99
+            16       0       100      100    59
+    1.0      1       1        48        7    10
+             4       2        87       22    26
+            16       0       100       57     4
+    3.0      1       1        10        2     0
+             4       2        33        1     1
+            16       0        63       13     2
+
+People and pets gain what a lower noise level would give them. A chest
+moves 10 um at most over the 1 ms that 16 chirps take, so only the noise
+averages down, by 4 in amplitude.
+
+Fans gain at 4 chirps and lose at 16. A blade is brightest when it lies
+across the line of sight, which is also when it moves straight along it:
+at 80 to 200 rpm the outermost segment does 5 to 12.5 m/s and the innermost
+1.9 to 4.8 m/s, a little less for the slant down to the radar. The mean of
+16 chirps has its first null at lambda / (2 x 16 x 60 us) = 2.5 m/s and
+passes little above it; with 4 chirps the null is at 10 m/s.
+
+A fan that CFAR does not flag is called empty, which is the right answer
+to "is someone there". But 59 fans at 0.3 still get through, fainter than
+before, and what the classifier makes of those is not measured. It has not
+seen averaged windows yet, so the default stays at one chirp.
