@@ -1602,3 +1602,40 @@ A fan that CFAR does not flag is called empty, which is the right answer
 to "is someone there". But 59 fans at 0.3 still get through, fainter than
 before, and what the classifier makes of those is not measured. It has not
 seen averaged windows yet, so the default stays at one chirp.
+
+The classifier on averaged chirps, `classifier.py --chirps 1 4 16`, with
+and without `--overlap --rcs --rcs-overlap`. Each number of chirps has its
+own CFAR gate and its own fit on the default seeds; counted on seed offset
+777, 100 windows per scene and noise. Windows named right, and after the
+slash those CFAR did not flag:
+
+                     default scene            hardest scene
+    noise   chirps   person   pet     fan     person   pet     fan
+    0.1      1       100/0   100/0    99/0     92/0    91/3    99/0
+             4       100/0   100/0   100/0     94/0    96/0    99/0
+            16       100/0   100/0    99/0     94/0    96/0   100/0
+    0.3      1        99/1    41/54   94/1     79/11   48/48   93/1
+             4       100/0    73/24   96/1     95/0    78/17   98/1
+            16       100/0   100/0    60/39    94/0    94/0    61/39
+    1.0      1        46/51    3/96   12/88    33/61    5/92    9/88
+             4        83/13   20/80   30/68    60/36   25/70   32/68
+            16        98/0    49/49    3/97    92/5    56/39    2/97
+
+The gate does nearly all of it. Of the windows past it, 594 of 609, 702 of
+714 and 709 of 715 are named right on the default scene with 1, 4 and 16
+chirps, and 549 of 596, 677 of 708 and 689 of 720 on the hardest. So the
+windows CFAR gains are named as well as the ones it had.
+
+The worry was the fans that 16 chirps leave, faint and with their
+brightest flashes gone. They are not taken for people: at 0.3 all but 1 of
+the 61 flagged on the default scene are named fan, and all 61 on the
+hardest. Fans named person or pet, of 300, go 6 / 5 / 2 on the default
+scene and 10 / 2 / 1 on the hardest.
+
+Against one chirp on the same windows, 4 is behind in no row. 16 is behind
+on fans, at 0.3 (36 lost, 2 gained on the default scene) and at 1.0 (9 and
+0), and nearly all of those read empty. If the question is only whether someone
+is there, that costs nothing.
+
+The default stays at one chirp for now. Changing it means redoing every
+table and figure in one go.
