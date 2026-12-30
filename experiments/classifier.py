@@ -53,6 +53,13 @@ the kernel's gain is only the penalty.
 the counted rate (vitals.counted_rate_hz) in place of the phase-step
 rate, with both, and with neither. The counted rate is much the better reading of
 uneven breaths, so this one is meant for --irregular.
+--chirps fits and counts the default classifier once per number of chirps
+averaged at the start of each frame (rangeproc.average_chirps), each with
+its own CFAR gate. All of them read one simulation of the largest, as in
+cfar_range.py, so the windows are the same and differ only in how much
+of each frame is used. It prints where the person, pet and fan windows went,
+and the paired test against the first number given. That test counts
+windows the gate misses as wrong, since the gates differ.
 
 In an empty room the spread, depth, rate and slips are read off whatever
 noise bin is strongest; they are numbers like any other, and the
@@ -105,6 +112,7 @@ included, is the same as without the flag.
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare models
     python experiments/classifier.py --overlap --rcs --rcs-overlap --irregular
     python experiments/classifier.py --irregular --trials 300 --compare rates  # about 6 min
+    python experiments/classifier.py --chirps 1 4 16  # about 25 min
 
 --empty N draws N empty windows per noise level from the counted seed
 and prints how many raise an alarm, with a 95 % Clopper-Pearson
@@ -146,13 +154,14 @@ from mmpresence.classify import (
 )
 from mmpresence.doppler import doppler_axis_hz, doppler_fft, low_band_score
 from mmpresence.rangeproc import (
+    average_chirps,
     motion_energy,
     moving_rcs,
     range_axis_m,
     range_fft,
     remove_static,
 )
-from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
+from mmpresence.sim import ChirpConfig, chirp_times_s, if_frames, two_way_amplitude
 from mmpresence.vitals import (
     breath_depth_m,
     breathing_rate_hz,
@@ -203,10 +212,11 @@ RCS_FLOOR_DB = -40.0
 FIG_DIR = Path(__file__).resolve().parent.parent / "figures"
 
 
-def window_features(
+def window_chirps(
     cfg, kind, noise_std, rng, breath, rcs_db, person_db=None, breath_rng=None
 ):
-    t = np.arange(N_FRAMES) * cfg.frame_period_s
+    """IF samples of every chirp in one window, and the RCS it drew in dBsm."""
+    t = chirp_times_s(cfg, N_FRAMES)
     r, a = scene_targets(
         cfg,
         kind,
@@ -218,11 +228,20 @@ def window_features(
         person_rcs_db=person_db,
         breath_rng=breath_rng,
     )
-    ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
-    amps = np.vstack(
-        [np.full((1, N_FRAMES), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
-    )
-    X = range_fft(if_frames(cfg, ranges, amps, noise_std, rng))
+    ranges = np.vstack([np.full((1, len(t)), WALL_M), r])
+    amps = np.vstack([np.full((1, len(t)), two_way_amplitude(WALL_M, WALL_RCS_M2)), a])
+    # the RCS the scene drew, back out of two_way_amplitude; a fan's
+    # segments have no one RCS
+    if kind in ("person", "pet"):
+        true_db = 20 * np.log10(a[0, 0] * r[0, 0] ** 2) + 2 * WALL_LOSS_DB
+    else:
+        true_db = np.nan
+    return if_frames(cfg, ranges, amps, noise_std, rng), true_db
+
+
+def window_features(cfg, X):
+    """Motion energy, CFAR flag and features of range profiles X, one row
+    per frame."""
     moving = remove_static(X)
     far = range_axis_m(cfg) >= R_MIN_M
     p = np.mean(np.abs(moving) ** 2, axis=0)[far]
@@ -232,12 +251,6 @@ def window_features(
     energy = motion_energy(X, cfg, R_MIN_M)
     fired = motion_cfar(p, N_FRAMES).any()
     _, rcs_m2 = moving_rcs(X, cfg, R_MIN_M, WALL_LOSS_DB)
-    # the RCS the scene drew, back out of two_way_amplitude; a fan's
-    # segments have no one RCS
-    if kind in ("person", "pet"):
-        true_db = 20 * np.log10(a[0, 0] * r[0, 0] ** 2) + 2 * WALL_LOSS_DB
-    else:
-        true_db = np.nan
     rate_hz = breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto")
     counted_hz = counted_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto")
     features = [
@@ -258,7 +271,7 @@ def window_features(
         # nan when the phase turns less than twice: no breaths, rate 0
         np.nan_to_num(counted_hz) * 60,
     ]
-    return energy, fired, features, true_db
+    return energy, fired, features
 
 
 def dataset(
@@ -271,11 +284,16 @@ def dataset(
     kinds=SCENES,
     person_db=None,
     irregular=False,
+    chirps=(1,),
 ):
-    """Features (n, 11), motion energy, CFAR flag, scene label, noise and
-    true RCS in dBsm (nan for empty and fan) of every window. irregular
-    varies the breaths, the same way at every noise level."""
-    x, energy, gate, y, noise, true_db = [], [], [], [], [], []
+    """One tuple per number in chirps: features (n, 11), motion energy,
+    CFAR flag, scene label, noise and true RCS in dBsm (nan for empty and
+    fan) of every window, from the mean of that many chirps at the start of
+    each frame. irregular varies the breaths, the same way at every noise
+    level."""
+    in_frame = np.arange(N_FRAMES * cfg.chirps_per_frame) % cfg.chirps_per_frame
+    windows = [[] for _ in chirps]
+    y, noise, true_db = [], [], []
     for kind in kinds:
         label = SCENES.index(kind)
         for noise_std in noise_levels:
@@ -283,23 +301,20 @@ def dataset(
             rng = np.random.default_rng(seed)
             for i in range(trials):
                 breath_rng = np.random.default_rng([seed, i]) if irregular else None
-                e, g, f, d = window_features(
+                s, d = window_chirps(
                     cfg, kind, noise_std, rng, breath, rcs_db, person_db, breath_rng
                 )
-                x.append(f)
-                energy.append(e)
-                gate.append(g)
+                for k, rows in zip(chirps, windows, strict=True):
+                    X = range_fft(average_chirps(s[in_frame < k], k))
+                    rows.append(window_features(cfg, X))
                 true_db.append(d)
             y += [label] * trials
             noise += [noise_std] * trials
-    return (
-        np.array(x),
-        np.array(energy),
-        np.array(gate),
-        np.array(y),
-        np.array(noise),
-        np.array(true_db),
-    )
+    sets = []
+    for rows in windows:
+        energy, gate, x = (np.array(c) for c in zip(*rows, strict=True))
+        sets.append((x, energy, gate, np.array(y), np.array(noise), np.array(true_db)))
+    return sets
 
 
 def print_matrix(m, cols):
@@ -328,7 +343,7 @@ def print_by_rcs(y, pred, true_db, edges_db):
 def print_empty(args, cfg, breath, rcs_db, model, cols, e_fit, y_fit, n_fit):
     """False alarms on args.empty empty windows per noise level, drawn on
     from the counted seed, so the first --trials are the matrices' own."""
-    x, energy, gate, _, noise, _ = dataset(
+    ((x, energy, gate, _, noise, _),) = dataset(
         cfg,
         args.noise,
         args.empty,
@@ -417,6 +432,43 @@ def compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new):
         cell = f"{np.count_nonzero(rights[name][past])} ({n_a}/{n_b} p {p:.3f})"
         row += f"{cell:>22s}"
     print(row)
+
+
+def count_chirps(args, fit_sets, new_sets):
+    """For each --chirps, fit the gated classifier on its own windows and
+    print where the counted ones went, by scene and noise. The last column
+    is the paired test on right and wrong against the first --chirps."""
+    fit, l2 = model_choice(args)
+    cols = COMPARE[DEFAULT_SET] + [5] * args.rcs
+    preds = []
+    for (x_fit, _, g_fit, y_fit, _, _), (x, _, gate, y, noise, _) in zip(
+        fit_sets, new_sets, strict=True
+    ):
+        sel = g_fit & (y_fit > 0)
+        model = fit(x_fit[sel][:, cols], y_fit[sel] - 1, 3, l2)
+        preds.append(np.where(gate, model.predict(x[:, cols]) + 1, 0))
+    first = args.chirps[0]
+    print(
+        f"{args.trials} windows per row, seed offset {args.seed_offset}; "
+        f"vs {first}: only {first} right / only this one right, p"
+    )
+    print(
+        "  noise  scene   chirps"
+        + "".join(f"{c:>8s}" for c in SCENES)
+        + f"{f'vs {first}':>20s}"
+    )
+    # y and noise are the same in every set
+    for noise_std in args.noise:
+        for label in (1, 2, 3):
+            s = (noise == noise_std) & (y == label)
+            for k, pred in zip(args.chirps, preds, strict=True):
+                counts = np.bincount(pred[s], minlength=4)
+                n_a, n_b, p = paired_sign_test(preds[0][s] == label, pred[s] == label)
+                print(
+                    f"  {noise_std:5g}  {SCENES[label]:6s}{k:8d}"
+                    + "".join(f"{v:8d}" for v in counts)
+                    + f"{f'{n_a}/{n_b} p {p:.3f}':>20s}"
+                )
 
 
 def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
@@ -583,37 +635,62 @@ def main():
         help="period and depth vary per breath, in all windows or only the "
         "counted ones",
     )
+    ap.add_argument(
+        "--chirps",
+        type=int,
+        nargs="+",
+        help="fit and count on the mean of this many chirps per frame, "
+        "each number against the first",
+    )
     args = ap.parse_args()
     if args.compare and (args.plain_rate or args.line_depth or args.no_gate):
         ap.error("--compare picks the features itself, gated")
+    if args.chirps and (
+        args.compare
+        or args.plain_rate
+        or args.line_depth
+        or args.no_gate
+        or args.empty
+        or args.by_rcs
+        or args.plot
+    ):
+        ap.error("--chirps prints one table for the default features, gated")
+    if args.chirps and min(args.chirps) < 1:
+        ap.error("--chirps needs at least 1")
     if args.compare == "models" and args.linear:
         ap.error("--compare models counts both models; drop --linear")
     if args.rcs_overlap and args.person_rcs_db is not None:
         ap.error("--rcs-overlap draws the person RCS; drop --person-rcs-db")
-    cfg = ChirpConfig()
+    chirps = args.chirps or [1]
+    cfg = ChirpConfig(chirps_per_frame=max(chirps))
+    # only the matrices and the energy threshold look at empty rooms
+    kinds = SCENES[1:] if args.compare or args.chirps else SCENES
     breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
     rcs_db = RCS_OVERLAP if args.rcs_overlap else None
 
-    x_fit, e_fit, g_fit, y_fit, n_fit, _ = dataset(
-        cfg,
-        args.noise,
-        args.trials,
-        0,
-        breath,
-        rcs_db,
-        person_db=args.person_rcs_db,
-        irregular=args.irregular == "all",
+    fit_sets, new_sets = (
+        dataset(
+            cfg,
+            args.noise,
+            args.trials,
+            seed_offset,
+            breath,
+            rcs_db,
+            kinds,
+            args.person_rcs_db,
+            irregular,
+            chirps,
+        )
+        for seed_offset, irregular in (
+            (0, args.irregular == "all"),
+            (args.seed_offset, args.irregular is not None),
+        )
     )
-    x_new, e_new, g_new, y_new, n_new, d_new = dataset(
-        cfg,
-        args.noise,
-        args.trials,
-        args.seed_offset,
-        breath,
-        rcs_db,
-        person_db=args.person_rcs_db,
-        irregular=args.irregular is not None,
-    )
+    if args.chirps:
+        count_chirps(args, fit_sets, new_sets)
+        return
+    x_fit, e_fit, g_fit, y_fit, n_fit, _ = fit_sets[0]
+    x_new, e_new, g_new, y_new, n_new, d_new = new_sets[0]
     if args.compare:
         compare(args, x_fit, g_fit, y_fit, x_new, g_new, y_new, n_new)
         return
