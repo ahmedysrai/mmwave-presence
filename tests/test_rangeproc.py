@@ -2,8 +2,20 @@ import numpy as np
 import pytest
 
 from mmpresence.fmcw import C_MPS, range_resolution_m
-from mmpresence.rangeproc import motion_energy, moving_rcs, range_axis_m, range_fft
-from mmpresence.sim import ChirpConfig, breathing_range_m, if_frames, two_way_amplitude
+from mmpresence.rangeproc import (
+    average_chirps,
+    motion_energy,
+    moving_rcs,
+    range_axis_m,
+    range_fft,
+)
+from mmpresence.sim import (
+    ChirpConfig,
+    breathing_range_m,
+    chirp_times_s,
+    if_frames,
+    two_way_amplitude,
+)
 
 
 @pytest.fixture
@@ -88,3 +100,39 @@ def test_moving_rcs_is_zero_without_motion():
     cfg = ChirpConfig()
     x = if_frames(cfg, np.full((1, 100), 2.3), 1.0, 0.0, np.random.default_rng(0))
     assert moving_rcs(range_fft(x), cfg)[1] < 1e-20
+
+
+def test_averaging_chirps_divides_the_noise_power(rng):
+    cfg = ChirpConfig(chirps_per_frame=8)
+    x = if_frames(cfg, np.full((1, 1600), 3.0), 0.0, 0.4, rng)
+    y = average_chirps(x, 8)
+    assert y.shape == (200, cfg.n_samples)
+    assert np.mean(np.abs(y) ** 2) == pytest.approx(0.4**2 / 8, rel=0.03)
+
+
+def test_averaging_chirps_keeps_a_breathing_chest():
+    cfg = ChirpConfig(chirps_per_frame=16)
+    r = breathing_range_m(chirp_times_s(cfg, 400), 2.5, 0.33, 0.010)
+    x = if_frames(cfg, r[None, :], 1.0, 0.0, np.random.default_rng(0))
+    e_mean = motion_energy(range_fft(average_chirps(x, 16)), cfg)
+    e_first = motion_energy(range_fft(x[::16]), cfg)
+    assert e_mean == pytest.approx(e_first, rel=1e-3)
+
+
+@pytest.mark.parametrize("v_mps", [1.0, 2.5, 6.0])
+def test_averaging_chirps_fades_a_fast_target(v_mps):
+    # x = 2 pi v T / lambda at the chirp's mean frequency; with 8 chirps of
+    # 60 us the first null is at lambda / (2 * 8 * 60 us) = 5.08 m/s
+    cfg = ChirpConfig(chirps_per_frame=8)
+    r = 50 * range_resolution_m(cfg.bandwidth_hz) + v_mps * chirp_times_s(cfg, 1)
+    x = if_frames(cfg, r[None, :], 1.0, 0.0, np.random.default_rng(0))
+    got = np.abs(range_fft(average_chirps(x, 8))[0, 50])
+    lam_m = C_MPS / (cfg.fc_hz + cfg.bandwidth_hz / 2)
+    phase = 2 * np.pi * v_mps * cfg.chirp_period_s / lam_m
+    want = abs(np.sin(8 * phase) / (8 * np.sin(phase)))
+    assert got == pytest.approx(want, abs=0.01)
+
+
+def test_average_chirps_rejects_a_part_frame():
+    with pytest.raises(ValueError, match="do not fill"):
+        average_chirps(np.zeros((10, 4)), 4)

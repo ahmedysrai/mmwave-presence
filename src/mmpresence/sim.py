@@ -20,7 +20,7 @@ from mmpresence.fmcw import C_MPS
 
 @dataclass(frozen=True)
 class ChirpConfig:
-    """One chirp per frame, sampled as complex baseband.
+    """Chirp and frame timing, sampled as complex baseband.
 
     Defaults are an assumed configuration inside the TI IWR6843 limits
     (SWRS219F, device comparison table: 60 to 64 GHz RF, 10 MHz max IF,
@@ -29,6 +29,10 @@ class ChirpConfig:
     bins are 4.9 cm and the unambiguous range is 12.5 m (beat 5 MHz, under
     the 10 MHz IF limit).
     A 20 Hz frame rate is well above twice a 0.5 Hz breathing rate.
+
+    Each frame holds chirps_per_frame chirps, chirp_period_s apart from its
+    start, and is quiet for the rest. 60 us leaves 8.8 us between the end of
+    one 51.2 us chirp and the next, which is assumed.
     """
 
     fc_hz: float = 60e9
@@ -36,6 +40,8 @@ class ChirpConfig:
     fs_hz: float = 5e6
     n_samples: int = 256
     frame_period_s: float = 0.05
+    chirps_per_frame: int = 1
+    chirp_period_s: float = 60e-6
 
     @property
     def bandwidth_hz(self):
@@ -50,6 +56,22 @@ class ChirpConfig:
         return self.fs_hz * C_MPS / (2 * self.slope_hz_per_s)
 
 
+def chirp_times_s(cfg, n_frames):
+    """Start time of every chirp, (n_frames * chirps_per_frame,), in order.
+
+    Give these to the target models to get one range per chirp for if_frames.
+    With one chirp per frame they are the frame times.
+    """
+    if cfg.chirps_per_frame * cfg.chirp_period_s > cfg.frame_period_s:
+        raise ValueError(
+            f"{cfg.chirps_per_frame} chirps of {cfg.chirp_period_s} s do not fit "
+            f"in a {cfg.frame_period_s} s frame"
+        )
+    frames_s = np.arange(n_frames) * cfg.frame_period_s
+    in_frame_s = np.arange(cfg.chirps_per_frame) * cfg.chirp_period_s
+    return (frames_s[:, None] + in_frame_s).ravel()
+
+
 def two_way_amplitude(range_m, rcs_m2, wall_loss_db=0.0):
     """Relative echo amplitude: sqrt(RCS) / R^2, less the wall loss both ways.
 
@@ -62,8 +84,10 @@ def two_way_amplitude(range_m, rcs_m2, wall_loss_db=0.0):
 def if_frames(cfg, ranges_m, amplitudes, noise_std, rng):
     """Simulate a stack of chirps.
 
-    ranges_m and amplitudes: (n_targets, n_frames) or broadcastable to it,
-    in metres and linear amplitude. Returns complex (n_frames, n_samples).
+    ranges_m and amplitudes: (n_targets, n_chirps) or broadcastable to it,
+    in metres and linear amplitude. Returns complex (n_chirps, n_samples).
+    With several chirps per frame, rangeproc.average_chirps brings that
+    down to one row per frame.
     noise_std is the std of the complex white noise per sample (split
     equally between I and Q).
     """

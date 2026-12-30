@@ -7,6 +7,7 @@ from mmpresence.fmcw import C_MPS, range_resolution_m
 from mmpresence.sim import (
     ChirpConfig,
     breathing_range_m,
+    chirp_times_s,
     fan_echo,
     fan_ranges_m,
     if_frames,
@@ -42,6 +43,19 @@ def test_default_config_within_iwr6843_if_sampling_and_ramp_limits():
     assert beat_at_max_range_hz <= IWR6843_MAX_IF_HZ
     assert cfg.fs_hz <= IWR6843_MAX_COMPLEX_FS_HZ
     assert cfg.slope_hz_per_s <= IWR6843_RAMP_RATE_HZ_PER_S
+
+
+def test_chirps_start_together_at_each_frame():
+    cfg = ChirpConfig(chirps_per_frame=3)
+    t = chirp_times_s(cfg, 2)
+    assert t * 1e6 == pytest.approx([0, 60, 120, 50000, 50060, 50120])
+
+
+def test_chirps_must_fit_in_the_frame():
+    # 50 ms holds 833 chirps of 60 us
+    assert len(chirp_times_s(ChirpConfig(chirps_per_frame=833), 1)) == 833
+    with pytest.raises(ValueError, match="do not fit"):
+        chirp_times_s(ChirpConfig(chirps_per_frame=834), 1)
 
 
 def test_static_target_beat_lands_in_its_range_bin(rng):

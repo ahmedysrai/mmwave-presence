@@ -5,6 +5,23 @@ import numpy as np
 from mmpresence.fmcw import range_resolution_m
 
 
+def average_chirps(chirps, chirps_per_frame):
+    """Coherent mean of the chirps in each frame.
+
+    chirps: (n_frames * chirps_per_frame, n_samples) in time order. Returns
+    (n_frames, n_samples). White noise power falls by chirps_per_frame. A
+    target keeps its amplitude only while its phase holds still over the
+    frame: at radial speed v the mean of N chirps T apart scales it by
+    |sin(N x) / (N sin(x))| with x = 2 pi v T / lambda. A breathing chest
+    (10 mm/s) loses nothing; a fan blade at several m/s can lose most of
+    its echo.
+    """
+    n_chirps, n_samples = chirps.shape
+    if n_chirps % chirps_per_frame:
+        raise ValueError(f"{n_chirps} chirps do not fill frames of {chirps_per_frame}")
+    return chirps.reshape(-1, chirps_per_frame, n_samples).mean(axis=1)
+
+
 def range_fft(frames):
     """Hann-windowed range FFT of each chirp.
 
