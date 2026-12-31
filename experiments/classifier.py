@@ -213,9 +213,10 @@ FIG_DIR = Path(__file__).resolve().parent.parent / "figures"
 
 
 def window_chirps(
-    cfg, kind, noise_std, rng, breath, rcs_db, person_db=None, breath_rng=None
+    cfg, kind, noise_levels, rng, breath, rcs_db, person_db=None, breath_rng=None
 ):
-    """IF samples of every chirp in one window, and the RCS it drew in dBsm."""
+    """IF samples of every chirp in one window, one stack per noise level,
+    and the RCS it drew in dBsm."""
     t = chirp_times_s(cfg, N_FRAMES)
     r, a = scene_targets(
         cfg,
@@ -236,7 +237,7 @@ def window_chirps(
         true_db = 20 * np.log10(a[0, 0] * r[0, 0] ** 2) + 2 * WALL_LOSS_DB
     else:
         true_db = np.nan
-    return if_frames(cfg, ranges, amps, noise_std, rng), true_db
+    return if_frames(cfg, ranges, amps, noise_levels, rng), true_db
 
 
 def window_features(cfg, X):
@@ -289,27 +290,34 @@ def dataset(
     """One tuple per number in chirps: features (n, 11), motion energy,
     CFAR flag, scene label, noise and true RCS in dBsm (nan for empty and
     fan) of every window, from the mean of that many chirps at the start of
-    each frame. irregular varies the breaths, the same way at every noise
-    level."""
+    each frame. A window has the same scene and noise draw at every noise
+    level. irregular varies the breaths."""
     in_frame = np.arange(N_FRAMES * cfg.chirps_per_frame) % cfg.chirps_per_frame
     windows = [[] for _ in chirps]
     y, noise, true_db = [], [], []
     for kind in kinds:
-        label = SCENES.index(kind)
-        for noise_std in noise_levels:
-            seed = TEST_SEED[kind] + seed_offset
-            rng = np.random.default_rng(seed)
-            for i in range(trials):
-                breath_rng = np.random.default_rng([seed, i]) if irregular else None
-                s, d = window_chirps(
-                    cfg, kind, noise_std, rng, breath, rcs_db, person_db, breath_rng
-                )
-                for k, rows in zip(chirps, windows, strict=True):
+        seed = TEST_SEED[kind] + seed_offset
+        rng = np.random.default_rng(seed)
+        # per number of chirps and noise level, so that a level's windows
+        # end up together
+        rows = [[[] for _ in noise_levels] for _ in chirps]
+        drawn_db = []
+        for i in range(trials):
+            breath_rng = np.random.default_rng([seed, i]) if irregular else None
+            stacks, d = window_chirps(
+                cfg, kind, noise_levels, rng, breath, rcs_db, person_db, breath_rng
+            )
+            for k, by_level in zip(chirps, rows, strict=True):
+                for s, out in zip(stacks, by_level, strict=True):
                     X = range_fft(average_chirps(s[in_frame < k], k))
-                    rows.append(window_features(cfg, X))
-                true_db.append(d)
-            y += [label] * trials
-            noise += [noise_std] * trials
+                    out.append(window_features(cfg, X))
+            drawn_db.append(d)
+        for all_rows, by_level in zip(windows, rows, strict=True):
+            for out in by_level:
+                all_rows += out
+        y += [SCENES.index(kind)] * trials * len(noise_levels)
+        noise += [n for n in noise_levels for _ in range(trials)]
+        true_db += drawn_db * len(noise_levels)
     sets = []
     for rows in windows:
         energy, gate, x = (np.array(c) for c in zip(*rows, strict=True))

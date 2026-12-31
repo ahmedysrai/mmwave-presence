@@ -98,6 +98,17 @@ def test_noise_power_matches_noise_std(rng):
     assert np.mean(np.abs(x) ** 2) == pytest.approx(0.04, rel=0.03)
 
 
+def test_noise_levels_share_the_scene_and_the_draw():
+    cfg = ChirpConfig()
+    r = np.linspace(2.0, 2.01, 6)[None, :]
+    levels = [0.1, 1.0]
+    x = if_frames(cfg, r, 1.0, levels, np.random.default_rng(3))
+    assert x.shape == (2, 6, cfg.n_samples)
+    for level, stack in zip(levels, x, strict=True):
+        alone = if_frames(cfg, r, 1.0, level, np.random.default_rng(3))
+        np.testing.assert_array_equal(stack, alone)
+
+
 def test_breathing_range_swings_by_depth():
     t = np.arange(0, 8, 0.05)  # two whole breaths, so the sine averages out
     r = breathing_range_m(t, 2.0, 0.25, 0.008)

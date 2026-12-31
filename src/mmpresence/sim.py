@@ -89,7 +89,9 @@ def if_frames(cfg, ranges_m, amplitudes, noise_std, rng):
     With several chirps per frame, rangeproc.average_chirps brings that
     down to one row per frame.
     noise_std is the std of the complex white noise per sample (split
-    equally between I and Q).
+    equally between I and Q). A sequence of them returns
+    (n_levels, n_chirps, n_samples): the same scene and the same noise
+    draw, scaled to each level.
     """
     r = np.atleast_2d(ranges_m)
     a = np.broadcast_to(np.atleast_2d(amplitudes), r.shape)
@@ -107,7 +109,8 @@ def if_frames(cfg, ranges_m, amplitudes, noise_std, rng):
     x = np.einsum("tcq,tcp->cqp", coarse, fine, optimize=True)
     x = x.reshape(r.shape[1], m * m)[:, : cfg.n_samples]
     noise = rng.standard_normal(x.shape) + 1j * rng.standard_normal(x.shape)
-    return x + noise_std / np.sqrt(2) * noise
+    scale = np.asarray(noise_std)[..., None, None] / np.sqrt(2)
+    return x + scale * noise
 
 
 def breathing_range_m(t_s, range_m, rate_hz, depth_m, rng=None):
