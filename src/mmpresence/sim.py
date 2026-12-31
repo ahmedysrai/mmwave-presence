@@ -93,11 +93,19 @@ def if_frames(cfg, ranges_m, amplitudes, noise_std, rng):
     """
     r = np.atleast_2d(ranges_m)
     a = np.broadcast_to(np.atleast_2d(amplitudes), r.shape)
-    t = np.arange(cfg.n_samples) / cfg.fs_hz
-    f_b = 2 * cfg.slope_hz_per_s * r / C_MPS
+    step_rad = 2 * np.pi * 2 * cfg.slope_hz_per_s * r / C_MPS / cfg.fs_hz
     phase0 = 4 * np.pi * cfg.fc_hz * r / C_MPS
-    arg = 2 * np.pi * f_b[..., None] * t + phase0[..., None]
-    x = (a[..., None] * np.exp(1j * arg)).sum(axis=0)
+    # Sample n = m q + p of a chirp is exp(j m q step) exp(j p step), so two
+    # short exponentials stand in for one per sample, and the product summed
+    # over targets is a matrix product per chirp.
+    m = int(np.ceil(np.sqrt(cfg.n_samples)))
+    k = np.arange(m)
+    coarse = a[..., None] * np.exp(
+        1j * (phase0[..., None] + m * k * step_rad[..., None])
+    )
+    fine = np.exp(1j * k * step_rad[..., None])
+    x = np.einsum("tcq,tcp->cqp", coarse, fine, optimize=True)
+    x = x.reshape(r.shape[1], m * m)[:, : cfg.n_samples]
     noise = rng.standard_normal(x.shape) + 1j * rng.standard_normal(x.shape)
     return x + noise_std / np.sqrt(2) * noise
 
@@ -231,7 +239,9 @@ def fan_echo(
     r_c = _fan_point_ranges_m(
         t_s, hub_range_m, hub_height_m, centres, rpm, n_blades, theta0
     )
-    gain = np.exp(4j * np.pi * (r_sub - r_c[:, :, None]) / wavelength_m).mean(axis=2)
+    phase = 4 * np.pi * (r_sub - r_c[:, :, None]) / wavelength_m
+    # cos and sin apart: less than half the time of a complex exp here
+    gain = np.cos(phase).mean(axis=2) + 1j * np.sin(phase).mean(axis=2)
     return r_c.reshape(n_blades * n_segments, -1), gain.reshape(
         n_blades * n_segments, -1
     )

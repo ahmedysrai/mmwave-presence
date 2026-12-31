@@ -77,6 +77,20 @@ def test_chirp_to_chirp_phase_follows_displacement(rng):
     assert dphi == pytest.approx(4 * np.pi * 0.5e-3 / cfg.wavelength_m, rel=1e-6)
 
 
+def test_if_samples_match_the_sum_over_targets(rng):
+    # 250 samples: not a square, so the last block of samples is cut short
+    cfg = ChirpConfig(n_samples=250)
+    r = rng.uniform(1.0, 5.0, (3, 4))
+    a = np.array([[1.0], [0.5], [0.2j]])
+    t = np.arange(250) / cfg.fs_hz
+    beat_hz = 2 * cfg.slope_hz_per_s * r / C_MPS
+    phase = 2 * np.pi * beat_hz[..., None] * t
+    phase += 4 * np.pi * cfg.fc_hz * r[..., None] / C_MPS
+    expected = (a[..., None] * np.exp(1j * phase)).sum(axis=0)
+    x = if_frames(cfg, r, a, 0.0, rng)
+    np.testing.assert_allclose(x, expected, atol=1e-10)
+
+
 def test_noise_power_matches_noise_std(rng):
     cfg = ChirpConfig()
     x = if_frames(cfg, np.full((1, 200), 3.0), 0.0, 0.2, rng)
