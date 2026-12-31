@@ -12,27 +12,28 @@ how well each step does on simulated 60 GHz FMCW data.
 
 ## The chain
 
-One window is 20 s of chirps at 20 Hz (400 chirps, one per frame).
+One window is 20 s of 50 ms frames, 400 of them.
 
 1. IF signal: `sim.if_frames` turns target ranges and amplitudes into
    complex baseband samples for each chirp, plus white noise.
-2. Range FFT: `rangeproc.range_fft`, Hann window over the 256 samples of
+2. Chirp averaging: each frame starts with a burst of 16 chirps in 1 ms,
+   and `rangeproc.average_chirps` takes their coherent mean.
+3. Range FFT: `rangeproc.range_fft`, Hann window over the 256 samples of
    a chirp. One bin is 4.9 cm.
-3. Static removal: `rangeproc.remove_static` takes the mean over the
+4. Static removal: `rangeproc.remove_static` takes the mean over the
    window off every range bin. The wall and furniture go; what is left
    in a breathing person's bin is the part of the chest return that
    changes as the chest moves.
-4. Detection: `cfar.motion_cfar`, cell-averaging CFAR over range on the
-   power left after step 3, beyond 0.5 m, set for 1 % false alarms per
+5. Detection: `cfar.motion_cfar`, cell-averaging CFAR over range on the
+   power left after step 4, beyond 0.5 m, set for 1 % false alarms per
    empty window.
-5. Features of the strongest moving bin: Doppler spread
+6. Features of the strongest moving bin: Doppler spread
    (`vitals.doppler_spread_hz`), breath depth and rate from the
    unwrapped phase (`vitals.breath_depth_m`, `vitals.breathing_rate_hz`),
    the number of phase slips (`vitals.phase_slips`), the low-band score
    (`doppler.low_band_score`), peak to median energy over range, and
-   optionally a range-compensated strength
-   (`rangeproc.moving_rcs`).
-6. Decision: a window CFAR does not flag is empty. A flagged window goes
+   optionally a range-compensated strength (`rangeproc.moving_rcs`).
+7. Decision: a window CFAR does not flag is empty. A flagged window goes
    to a softmax on a Gaussian kernel over person, pet and fan
    (`classify.fit_kernel_softmax`).
 
@@ -54,6 +55,16 @@ with $\lambda$ taken at the chirp's mean frequency, not its start:
 the phase of a bin follows the centre of the sweep (NOTES.md,
 2026-11-19). A 3 GHz sweep from 60 GHz moves it by 2.5 %, which is
 2.5 % on every depth.
+
+**Sixteen chirps, averaged.** A chest moves 10 um at most in the 1 ms
+the burst takes, so the mean leaves its echo alone and takes the noise
+down by 4 in amplitude, which is what finds the weak pets and the far
+people. A fan blade at several m/s loses most of its echo in the same
+mean, so at noise 0.3 about 4 fans in 10 are not detected and the room
+reads as empty. That costs a presence sensor nothing, which is why the
+classifier averages 16 and not 4: with 4 the fans stay but fewer people
+and pets are found (results below). `--chirps 4` or `--chirps 1` runs the
+others.
 
 **Static removal before anything else.** The wall is 5 to 17 times nearer
 than a person and has a far larger RCS, so its return dwarfs the
@@ -94,8 +105,8 @@ shallow breath in its spectrum. The classifier therefore reads the rate
 from the spectrum of the frame to frame phase step, where a slip is a
 spike a few frames wide. The plain rate had been telling the model about
 slips too, by dropping to the bottom of the band, so the slip count goes
-in as a feature of its own. The two together beat the plain rate on windows
-nothing had used before (known limits, below).
+in as a feature of its own. The two together beat the plain rate on the
+hardest scene, on windows the choice was not made on (known limits, below).
 
 **Counting breaths when the rate itself is wanted.** The spectral peak is
 the right tool for a steady sine, but breaths of unequal length have no
@@ -140,8 +151,8 @@ Every signal here comes from the simulator. The radar settings are an assumed
 configuration inside the TI IWR6843 limits (datasheet SWRS219F, device
 comparison table: 60 to 64 GHz, 10 MHz maximum IF, 12.5 Msps maximum
 complex sampling; section 7.9 RF Specification: 250 MHz/us ramp rate):
-60 MHz/us slope, 256 samples at 5 Msps, one chirp per 50 ms frame, one
-receive channel. `tests/test_sim.py` checks the defaults against all
+60 MHz/us slope, 256 samples at 5 Msps, 50 ms frames of 16 chirps 60 us
+apart (the gap between chirps is assumed too), one receive channel. `tests/test_sim.py` checks the defaults against all
 four.
 
 The generator assumes:
@@ -205,15 +216,17 @@ Which numbers have a source:
 All counts are out of 100 windows per scene and noise level. The noise
 level is the standard deviation of the white noise on each IF sample;
 its scale is arbitrary, so read 0.1, 0.3, 1.0 and 3.0 as easy, harder,
-hard and near the edge rather than as a distance or a wall. A person at
-noise 1.0 is seen when nearer than about 2.5 m and lost beyond 3.5 m
-(NOTES.md, 2026-11-19). The classifier tables below were rerun on
-2026-12-25, when the phase-step rate and the slip count became the
-default features, and the rest on 2026-12-22. The classifier tables are
-counted on windows from seed offset 777, which none of its weights were
-fitted on; the detection and breathing numbers use the default seeds,
-with each threshold set on a validation seed and counted on a separate
-test seed.
+hard and near the edge rather than as a distance or a wall. The
+classifier averages 16 chirps per frame and its tables were rerun on
+2026-12-31, when that became the default. The other scripts take one
+chirp per frame, and their numbers are from 2026-12-22 unless dated
+otherwise. With one chirp, a person at noise 1.0 is seen when nearer than
+about 2.5 m and lost beyond 3.5 m (NOTES.md, 2026-11-19); with 16, CFAR
+finds all 100 people of the default scene there, which go out to 5 m. The
+classifier tables are counted on windows from seed offset 777, which none
+of its weights were fitted on; the detection and breathing numbers use
+the default seeds, with each threshold set on a validation seed and
+counted on a separate test seed.
 
 For detection, the baseline (motion energy against the largest of 100
 empty rooms at the same noise level) passes 99 pets and 100 fans as
@@ -252,10 +265,8 @@ right names. On the hardest scene, windows named right out of 100:
 The fans lost at 16 chirps come out as empty, not as someone: 1 fan in
 300 is named person or pet there, 2 with 4 chirps and 10 with one.
 `python experiments/classifier.py --chirps 1 4 16 --overlap --rcs
---rcs-overlap` (about 25 min). Drawing noise for 16 chirps
-moves the seeds on, so these are other windows than in the classifier
-tables below, and the one-chirp column differs by a few. Every other number
-here uses one chirp per frame.
+--rcs-overlap` (about 6 min). The 16 column is the same run as the
+hardest-scene table further down.
 
 Against fans, the low-band score with `--pool 8` and its threshold at the 99th
 percentile of 1000 empty rooms passes no fan at any noise level and
@@ -292,75 +303,74 @@ The classifier, gated by CFAR, on the default scene:
 
 | noise | empty right | people right | pets right | fans right |
 |------:|------------:|-------------:|-----------:|-----------:|
-| 0.1   | 99          | 100          | 93         | 100        |
-| 0.3   | 99          | 99           | 38         | 98         |
-| 1.0   | 99          | 51           | 4          | 16         |
+| 0.1   | 99          | 100          | 100        | 99         |
+| 0.3   | 99          | 100          | 100        | 60         |
+| 1.0   | 99          | 98           | 49         | 3          |
 
-`python experiments/classifier.py` (about 2 min). Most of the misses are
-CFAR's, and come out as empty: 59 pets at 0.3, and 93 pets, 84 fans and
-44 people at 1.0. Every fan at 0.3 is detected. The energy baseline on
-the same windows calls every pet and fan it sees present. On this scene
-person and pet breathing do not overlap, so the person and pet columns
-are kinder than they should be.
+`python experiments/classifier.py` (about 5 min). Nearly all the misses
+are CFAR's, and come out as empty: 39 fans at 0.3, and 97 fans and 49 pets
+at 1.0. The energy baseline on the same windows calls every pet and fan it
+sees present. On this scene person and pet breathing do not overlap, so
+the person and pet columns are kinder than they should be.
 
 The table to quote for person against pet is the hardest scene, where
 breathing and RCS both overlap:
 
 | noise | people right | read as pet | pets right | read as person | fans right |
 |------:|-------------:|------------:|-----------:|---------------:|-----------:|
-| 0.1   | 94           | 4           | 86         | 8              | 99         |
-| 0.3   | 78           | 3           | 43         | 8              | 95         |
-| 1.0   | 31           | 1           | 11         | 2              | 14         |
+| 0.1   | 94           | 6           | 96         | 4              | 100        |
+| 0.3   | 94           | 6           | 94         | 5              | 61         |
+| 1.0   | 92           | 3           | 56         | 3              | 2          |
 
 `python experiments/classifier.py --overlap --rcs --rcs-overlap`
-(about 2 min). Adding `--by-rcs` splits the person and pet rows by
-the RCS each window was given: at 0.1 every person read as a pet and
-6 of the 8 pets read as a person were drawn in the -10 to -5 dBsm band
-the two ranges share. Outside that band 41 of 42 people and 57 of 65
-pets are right. With `--plot` as well, the script draws the matrices to
+(about 5 min). Adding `--by-rcs` splits the person and pet rows by
+the RCS each window was given: at 0.1 all 10 people and pets taken for
+each other were drawn in the -10 to -5 dBsm band the two ranges share, and
+outside it all 51 people and 71 pets are right. With `--plot` as well, the
+script draws the matrices to
 `figures/confusion_overlap_rcs_rcs-overlap.png` and the split by RCS to
 `figures/by_rcs_overlap_rcs_rcs-overlap.png`; `--plot` alone on the
 default scene gives `figures/confusion.png`.
 
-On 3000 empty windows per noise level the gated classifier raises 27
-alarms: 0.90 %, with a 95 % interval of 0.59 to 1.31 %, against the
+On 3000 empty windows per noise level the gated classifier raises 33
+alarms: 1.10 %, with a 95 % interval of 0.76 to 1.54 %, against the
 1 % CFAR design. The count is the same at every noise level, window
 for window, since the empty scene draws the same noise scaled and CFAR
-does not depend on scale. At every level 1 of the 27 is named person and
-the rest fan, apart from 2 named pet at noise 0.1 and 1 at 1.0, so an
-empty room reads as a person in 1 of 3000 windows. The baseline's
-energy threshold, the largest of 100 empty windows on the fit seeds,
-passes 76 of the same 3000 (2.5 %): a maximum of 100 draws is a noisy
-place to set a threshold.
-`python experiments/classifier.py --empty 3000` (about 6 min).
+does not depend on scale. 29 of the 33 are named fan, 4 pet and none
+person. The baseline's energy threshold, the largest of 100 empty windows
+on the fit seeds, passes 12 of the same 3000 (0.4 %). With one chirp per
+frame it passed 76: a maximum of 100 draws is a noisy place to set a
+threshold.
+`python experiments/classifier.py --empty 3000` (about 15 min).
 
-With the person at the measured -6.6 dBsm instead of -3, noise 0.1 is
-unchanged (100 people right on the default scene, 99 against 100 with
-`--overlap --rcs`), but at noise 0.3 the person row drops from 99 to 92
-and from 100 to 85. Most of the people lost fail the CFAR gate (all 8,
-and 10 of 15) and the rest are named fan. In the second table the fans
-suffer too: 10 of 100 are named person, against none at -3 dBsm. The
-energy threshold sees 34 people at noise 1.0 instead of 51.
-`python experiments/energy_threshold.py --person-rcs-db -6.6` and `python experiments/classifier.py
---person-rcs-db -6.6` (with `--overlap --rcs` for the second table).
+With the person at the measured -6.6 dBsm instead of -3, all 100 people
+are still named right at noise 0.1 and 0.3, on the default scene and with
+`--overlap --rcs`. At 1.0 the row drops from 98 to 93 and from 99 to 94,
+mostly people that no longer pass the CFAR gate (4 and 3). On the default
+scene 3 fans in 100 at noise 0.3 are now named person, against none. The
+energy threshold, on one chirp per frame, sees 34 people at noise 1.0
+instead of 51.
+`python experiments/energy_threshold.py --person-rcs-db -6.6` and
+`python experiments/classifier.py --person-rcs-db -6.6` (with
+`--overlap --rcs` for the second scene).
 The `--rcs-overlap` tables already draw the person from -10 to 0 dBsm
 and need no change.
 
 ## Known limits
 
-Weak pets are the largest loss. At noise 0.3 CFAR misses 59 of 100 pets
-on the default scene, and with `--rcs-overlap` 25 of the 31 pets drawn
-under -15 dBsm. Nothing after the gate sees those windows, so a better
-classifier cannot get them back; only more signal can. Four chirps per
-frame take the pets named right at 0.3 on the hardest scene from 48 to 78 of
-100, and 16 take them to 94 (results above). That assumes noise that is
-independent from chirp to chirp; phase noise and leakage, which are not
-simulated, need not average out the same way. More receive channels or a
-longer window would add signal too.
+Fans are the largest loss, and a harmless one if the question is whether
+someone is there: 39 of 100 at noise 0.3 and 97 at 1.0 read as empty. After
+them come weak pets at noise 1.0, where CFAR misses 49 of 100 on the
+default scene, and with `--rcs-overlap` 18 of the 28 drawn under
+-15 dBsm. Nothing after the gate sees those windows, so a better
+classifier cannot get them back; only more signal can, from more chirps,
+more receive channels or a longer window. The gain from averaging assumes
+noise that is independent from chirp to chirp; phase noise and leakage,
+which are not simulated, need not average out the same way.
 
 Person against pet at the same RCS rests on depth and rate. In the
-shared -10 to -5 dBsm band the classifier gets 53 of 58 people and 29 of
-35 pets right at noise 0.1, a mean of 87 %. Inside the band the RCS says
+shared -10 to -5 dBsm band the classifier gets 43 of 49 people and 25 of
+29 pets right at noise 0.1, a mean of 87 %. Inside the band the RCS says
 nothing about which of the two it is, so on RCS alone that mean would be
 50 %. How wide that band is in a real home is the scene's assumption:
 the person range has a measured source, the pet range has none, and a
@@ -368,7 +378,7 @@ large dog could return as much as a person (Wang et al. 2019, above),
 which no feature here but depth and rate would separate.
 
 Some numbers lean the scene's way. The default person is about 3 dB
-stronger than the measured average, which at noise 0.3 is worth 7 to 15
+stronger than the measured average, which at noise 1.0 is worth 5
 people in 100 (see results), the fan results follow from an assumed blade
 RCS, and nobody moves other than by breathing. The radar has one receive
 channel and no angle, so two targets at the same range would merge into
@@ -385,49 +395,51 @@ columns).
 
 The classifier hardly notices, since its other features change little. On
 300 windows per scene and noise, with irregular breaths in the counted
-windows only, it gets 1792 of the 1847 windows past the gate right on the
-default scene (steady: 1800 of 1842) and 1618 of 1770 on the hardest
-(1633 of 1771). Fitting it on irregular breaths too gives 1792 and 1619.
+windows only, it gets 2111 of the 2140 windows past the gate right on the
+default scene (steady: 2124 of 2138) and 1963 of 2133 on the hardest
+(1997 of 2127). Fitting it on irregular breaths too gives 2121 and 1959.
 `python experiments/classifier.py --trials 300 --irregular counted`, or
 `--irregular` for both, with `--overlap --rcs --rcs-overlap` for the
-hardest scene (about 6 min each).
+hardest scene (about 15 min each).
 
-The counted rate does not improve it either, although it reads uneven
-breaths far better. With irregular breaths throughout, putting it in place
-of the phase-step rate gives 1796 instead of 1792 on the default scene and
-1629 instead of 1619 on the hardest, both within chance (paired test, p =
-0.54 and 0.25). The rate matters little here: with no rate at all the
-counts are 1762 and 1615. `python experiments/classifier.py --trials 300
---irregular --compare rates`, with `--overlap --rcs --rcs-overlap` for the
-hardest scene (about 6 min each).
+The counted rate, which reads uneven breaths far better, may help a little
+there. With irregular breaths throughout, putting it in place of the
+phase-step rate gives 1984 instead of 1959 on the hardest scene (paired
+test, p = 0.002), but 2116 instead of 2121 on the default one (p = 0.23),
+and with steady breaths it makes no difference on either. With one chirp
+per frame the gain on the hardest scene was within chance, so it needs a
+count on fresh windows before the default changes. With no rate at all
+the counts are 2099 and 1962. `python experiments/classifier.py --trials
+300 --irregular --compare rates`, with `--overlap --rcs --rcs-overlap` for
+the hardest scene (about 15 min each).
 
 The kernel softmax was picked over the linear one on the same simulator
 it was fitted on, which suits a flexible model more than a simple one. On
-300 windows per scene and noise it gets 1633 of the 1771 windows past
-the gate right on the hardest scene, where the linear one gets 1487; at
-noise 0.1 that is 280 people in 300 instead of 241. `python
+300 windows per scene and noise it gets 1997 of the 2127 windows past
+the gate right on the hardest scene, where the linear one gets 1951, and
+2124 against 2040 of 2138 on the default one. People at noise 0.1 on the
+hardest scene go the other way, 284 in 300 against 290. `python
 experiments/classifier.py --overlap --rcs --rcs-overlap --compare models
---trials 300` (about 6 min). It stays ahead when it is fitted on one of
-the two scenes and counted on the other (NOTES.md 2026-12-25), but a
-real room differs from both by more than they differ from each other.
+--trials 300` (about 15 min). With one chirp per frame it also stayed ahead
+when it was fitted on one of the two scenes and counted on the other
+(NOTES.md 2026-12-25), but a real room differs from both by more than they
+differ from each other.
 
-The empty-room false alarm rate, 0.59 to 1.31 % on 3000 windows,
+The empty-room false alarm rate, 0.76 to 1.54 % on 3000 windows,
 holds for this scene's room: a static wall and white noise. Anything
 that moves in a real empty room (curtains, a plant in a draught, a
 heater's air) is not simulated, and those would read as fan or worse.
 
 The phase-step rate and the slip count were first picked as the best of
-six feature sets tried on the same windows, which flatters them. Counted
-again on seed offset 1554, unused until then, they get 1808 of the 1842
-windows past the gate right on the default scene, where the plain rate
-gets 1788, and 1667 of 1791 against 1648 on the hardest (paired test, p =
-0.001 and 0.03). That is about one more window in 100, so the choice
-matters far less than the gate or the kernel.
+six feature sets tried on the same windows, which flatters them. On seed
+offset 1554, which played no part in that, they get 2015 of the 2145
+windows past the gate right on the hardest scene, where the plain rate
+gets 1999 (paired test, p = 0.009). On the default scene, where nearly
+everything past the gate is right already, it is 2136 against 2133 of 2149
+(p = 0.61). So the choice matters far less than the gate or the kernel.
 `python experiments/classifier.py --compare --trials 300 --seed-offset
 1554`, with `--overlap --rcs --rcs-overlap` for the hardest scene (about
-8 min each). `--plain-rate` runs the old features. In the table above the
-fans at 0.3 on the hardest scene fall from 99 to 95 with the new ones; on
-the 300 fresh windows they go from 290 to 289.
+15 min each). `--plain-rate` runs the old features.
 
 The breath depth can be read in more than one way too. The std of the phase
 reads far pets with slips 1.3 to 2.6 times deep; a sine fitted at the
@@ -437,13 +449,14 @@ std above, and reads both close: for windows with slips the median
 reading is 0.87 to 1.04 of the drawn depth, apart from the 13 pets at
 noise 1.0 on the default scene (`breath_depth.py --trials 300
 --seed-offset 777`, with and without `--overlap`). As a classifier
-feature none of the three is ahead of the std over all windows past the
-gate (NOTES.md 2026-12-24), so the std stays in the
-tables, and the picked depth is the one to read when the depth itself is
-wanted.
+feature neither the fit nor the pick is ahead of the std on both scenes and
+both seed offsets (NOTES.md 2026-12-31), so the std stays in the tables,
+and the picked depth is the one to read when the depth itself is wanted.
 
 ## Next steps
 
-- Choose the default number of chirps per frame and rerun every table and
-  figure on it. Four beat one on people, pets and fans alike; sixteen find
-  more people and pets still, and miss 4 fans in 10 at noise 0.3.
+- Read the breathing rate and depth from 16 averaged chirps too.
+  `breathing_rate.py` and `breath_depth.py` still take one per frame, so
+  their numbers are lower than the classifier's radar would give.
+- Count the counted rate against the phase-step rate again, on irregular
+  breathing and a seed offset nothing has used.

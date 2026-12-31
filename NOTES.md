@@ -1639,3 +1639,52 @@ is there, that costs nothing.
 
 The default stays at one chirp for now. Changing it means redoing every
 table and figure in one go.
+
+## 2026-12-31
+
+16 chirps per frame are the default in `classifier.py` now (`--chirps 1`
+gives the old output back). 4 would have kept the fans, but a fan read as
+an empty room is no false alarm, and people named right at noise 1.0 on
+the hardest scene go 33 / 60 / 92 with 1 / 4 / 16. All the classifier
+tables in HOW_IT_WORKS and the three figures are redone.
+
+First the simulator got faster, or each table would have taken about 25 min:
+two short exponentials instead of one per sample in `if_frames`, and each
+window simulated once for all noise levels, which had been drawing the same
+scene and noise three times. Counts did not move.
+
+The choices made on one chirp, checked again on 16. 300 windows, right past
+the gate (only the first right / only this one right, p):
+
+                                     default scene         hardest scene
+    offset 777, windows flagged      2138                  2127
+      linear softmax                 2040                  1951
+      kernel                         2124 (2/86 <.001)     1997 (14/60 <.001)
+      plain rate                     2115                  1982
+      phase steps + slips            2124 (3/12 .04)       1997 (11/26 .02)
+      fitted-sine depth, plain rate  2116 (9/10 1.0)       2000 (4/22 .001)
+      picked depth, plain rate       2113 (9/7 .80)        1998 (1/17 <.001)
+    offset 1554, windows flagged     2149                  2145
+      plain rate                     2133                  1999
+      phase steps + slips            2136 (6/9 .61)        2015 (9/25 .009)
+      fitted-sine depth, plain rate  2138 (5/10 .30)       2003 (9/13 .52)
+      picked depth, plain rate       2137 (4/8 .39)        2006 (10/17 .25)
+
+The kernel and the phase-step rate stand. The fitted and picked depths look
+good on the hardest scene at 777 and lose that on 1554, so the std stays.
+One thing I did not expect: at noise 0.1 on the hardest scene the linear
+model names 290 people in 300 right and the kernel 284. It gives that back
+on pets (265 against 274) and fans (290 against 299).
+
+The counted rate is the one that changed its answer. Irregular breaths in
+the fit and the counted windows, against phase steps:
+
+    default scene    2121 -> 2116 (8/3 p .23)
+    hardest scene    1959 -> 1984 (18/43 p .002)
+
+With one chirp the second was 1619 -> 1629, p 0.25. With breaths steady in
+the fit and irregular in the count it is 1963 -> 1978, p 0.10. Not adopted:
+it is one of several sets tried on windows used many times over. It wants
+one count on a fresh offset.
+
+Empty rooms: 33 alarms in 3000, 4 named pet and 29 fan.

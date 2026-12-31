@@ -1,7 +1,8 @@
 """Empty, person, pet or fan from six or seven features of one window.
 
-Same scenes, seeds and wall as energy_threshold.py. Each 20 s window
-gives six numbers:
+Same scenes, seeds and wall as energy_threshold.py, but every frame is
+the mean of a burst of 16 chirps instead of one chirp (NOTES 12-31);
+--chirps 1 is the old single chirp. Each 20 s window gives six numbers:
 
 - the peak to median ratio of the motion energy over range beyond
   0.5 m, in dB: the strongest bin's energy (rangeproc.motion_energy)
@@ -53,13 +54,14 @@ the kernel's gain is only the penalty.
 the counted rate (vitals.counted_rate_hz) in place of the phase-step
 rate, with both, and with neither. The counted rate is much the better reading of
 uneven breaths, so this one is meant for --irregular.
---chirps fits and counts the default classifier once per number of chirps
-averaged at the start of each frame (rangeproc.average_chirps), each with
-its own CFAR gate. All of them read one simulation of the largest, as in
-cfar_range.py, so the windows are the same and differ only in how much
-of each frame is used. It prints where the person, pet and fan windows went,
-and the paired test against the first number given. That test counts
-windows the gate misses as wrong, since the gates differ.
+--chirps N averages N chirps at the start of each frame
+(rangeproc.average_chirps) instead of 16. Several numbers fit and count
+the default classifier once per number, each with its own CFAR gate. All
+of them read one simulation of the largest, as in cfar_range.py, so the
+windows are the same and differ only in how much of each frame is used.
+That prints where the person, pet and fan windows went, and the paired
+test against the first number given. The test counts windows the gate
+misses as wrong, since the gates differ.
 
 In an empty room the spread, depth, rate and slips are read off whatever
 noise bin is strongest; they are numbers like any other, and the
@@ -96,23 +98,23 @@ depth (energy_threshold.BREATH_CV), in the fit and the counted windows.
 uneven breathing it was not fitted on. The rest of each window, noise
 included, is the same as without the flag.
 
-    python experiments/classifier.py              # about 2 min
+    python experiments/classifier.py              # about 5 min
     python experiments/classifier.py --overlap
     python experiments/classifier.py --noise 0.3 --trials 200
     python experiments/classifier.py --no-gate
     python experiments/classifier.py --overlap --rcs
     python experiments/classifier.py --overlap --rcs --rcs-overlap
     python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs
-    python experiments/classifier.py --empty 3000  # about 6 min
+    python experiments/classifier.py --empty 3000  # about 15 min
     python experiments/classifier.py --overlap --rcs --rcs-overlap --plain-rate
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare
     python experiments/classifier.py --overlap --rcs --rcs-overlap --line-depth
-    python experiments/classifier.py --compare --trials 300  # about 6 min
+    python experiments/classifier.py --compare --trials 300  # about 15 min
     python experiments/classifier.py --overlap --rcs --rcs-overlap --linear
     python experiments/classifier.py --overlap --rcs --rcs-overlap --compare models
     python experiments/classifier.py --overlap --rcs --rcs-overlap --irregular
-    python experiments/classifier.py --irregular --trials 300 --compare rates  # about 6 min
-    python experiments/classifier.py --chirps 1 4 16  # about 25 min
+    python experiments/classifier.py --irregular --trials 300 --compare rates  # about 15 min
+    python experiments/classifier.py --chirps 1 4 16  # about 6 min
 
 --empty N draws N empty windows per noise level from the counted seed
 and prints how many raise an alarm, with a 95 % Clopper-Pearson
@@ -172,6 +174,7 @@ from mmpresence.vitals import (
 )
 
 SCENES = ["empty", "person", "pet", "fan"]
+DEFAULT_CHIRPS = 16  # per frame, averaged; NOTES 12-30 has 1, 4 and 16
 FEATURES = [
     "peak dB",
     "score dB",
@@ -285,7 +288,7 @@ def dataset(
     kinds=SCENES,
     person_db=None,
     irregular=False,
-    chirps=(1,),
+    chirps=(DEFAULT_CHIRPS,),
 ):
     """One tuple per number in chirps: features (n, 11), motion energy,
     CFAR flag, scene label, noise and true RCS in dBsm (nan for empty and
@@ -359,6 +362,7 @@ def print_empty(args, cfg, breath, rcs_db, model, cols, e_fit, y_fit, n_fit):
         breath,
         rcs_db,
         ["empty"],
+        chirps=args.chirps,
     )
     x = x[:, cols]
     if args.no_gate:
@@ -487,7 +491,7 @@ def energy_threshold_at(e_fit, y_fit, n_fit, noise_std):
 def fig_name(args, stem):
     """figures/<stem>[_overlap][_rcs][_rcs-overlap][_no-gate][_plain-rate]
     [_line-depth][_linear][_irregular][_irregular-counted]
-    [_person-rcs-db<dB>].png"""
+    [_chirps<N>][_person-rcs-db<dB>].png"""
     flags = [
         ("overlap", args.overlap),
         ("rcs", args.rcs),
@@ -500,6 +504,8 @@ def fig_name(args, stem):
         ("irregular-counted", args.irregular == "counted"),
     ]
     parts = [stem] + [f for f, on in flags if on]
+    if args.chirps != [DEFAULT_CHIRPS]:
+        parts.append(f"chirps{args.chirps[0]}")
     if args.person_rcs_db is not None:
         parts.append(f"person-rcs-db{args.person_rcs_db:g}")
     return FIG_DIR / ("_".join(parts) + ".png")
@@ -647,13 +653,14 @@ def main():
         "--chirps",
         type=int,
         nargs="+",
-        help="fit and count on the mean of this many chirps per frame, "
-        "each number against the first",
+        default=[DEFAULT_CHIRPS],
+        help="chirps averaged per frame (default 16); several numbers fit and "
+        "count once for each, against the first",
     )
     args = ap.parse_args()
     if args.compare and (args.plain_rate or args.line_depth or args.no_gate):
         ap.error("--compare picks the features itself, gated")
-    if args.chirps and (
+    if len(args.chirps) > 1 and (
         args.compare
         or args.plain_rate
         or args.line_depth
@@ -662,17 +669,16 @@ def main():
         or args.by_rcs
         or args.plot
     ):
-        ap.error("--chirps prints one table for the default features, gated")
-    if args.chirps and min(args.chirps) < 1:
+        ap.error("several --chirps print one table for the default features, gated")
+    if min(args.chirps) < 1:
         ap.error("--chirps needs at least 1")
     if args.compare == "models" and args.linear:
         ap.error("--compare models counts both models; drop --linear")
     if args.rcs_overlap and args.person_rcs_db is not None:
         ap.error("--rcs-overlap draws the person RCS; drop --person-rcs-db")
-    chirps = args.chirps or [1]
-    cfg = ChirpConfig(chirps_per_frame=max(chirps))
+    cfg = ChirpConfig(chirps_per_frame=max(args.chirps))
     # only the matrices and the energy threshold look at empty rooms
-    kinds = SCENES[1:] if args.compare or args.chirps else SCENES
+    kinds = SCENES[1:] if args.compare or len(args.chirps) > 1 else SCENES
     breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
     rcs_db = RCS_OVERLAP if args.rcs_overlap else None
 
@@ -687,14 +693,14 @@ def main():
             kinds,
             args.person_rcs_db,
             irregular,
-            chirps,
+            args.chirps,
         )
         for seed_offset, irregular in (
             (0, args.irregular == "all"),
             (args.seed_offset, args.irregular is not None),
         )
     )
-    if args.chirps:
+    if len(args.chirps) > 1:
         count_chirps(args, fit_sets, new_sets)
         return
     x_fit, e_fit, g_fit, y_fit, n_fit, _ = fit_sets[0]
@@ -755,6 +761,7 @@ def main():
         name = fig_name(args, "confusion")
         scene = name.stem.removeprefix("confusion").replace("_", " --").strip()
         scene = scene.replace("irregular-counted", "irregular counted")
+        scene = scene.replace("chirps", "chirps ")
         title = (
             f"classifier.py {scene or '(default scene)'}: {args.trials} windows "
             f"per scene and noise, seed offset {args.seed_offset}"
