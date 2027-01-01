@@ -15,10 +15,12 @@ Printed per scene and noise level: the windows, how many have a slip
 (vitals.phase_slips), and for each depth the median of read / drawn and
 the share within 1 mm, over all flagged windows and over the ones with a
 slip. --overlap draws the breaths from energy_threshold.BREATH_OVERLAP.
+Each frame is the mean of --chirps chirps; classifier.py takes 16.
 
     python experiments/breath_depth.py
     python experiments/breath_depth.py --trials 300 --seed-offset 777
     python experiments/breath_depth.py --overlap
+    python experiments/breath_depth.py --chirps 16
 """
 
 import argparse
@@ -35,8 +37,13 @@ from energy_threshold import (
 )
 
 from mmpresence.cfar import motion_cfar
-from mmpresence.rangeproc import range_axis_m, range_fft, remove_static
-from mmpresence.sim import ChirpConfig, if_frames, two_way_amplitude
+from mmpresence.rangeproc import (
+    average_chirps,
+    range_axis_m,
+    range_fft,
+    remove_static,
+)
+from mmpresence.sim import ChirpConfig, chirp_times_s, if_frames, two_way_amplitude
 from mmpresence.vitals import (
     breath_depth_m,
     breathing_rate_hz,
@@ -58,13 +65,12 @@ def trial(cfg, kind, noise_std, rng, breath, window_pfa=0.01):
     peek.uniform(1.5, 5.0), peek.uniform(f_lo, f_hi)
     depth_m = peek.uniform(d_lo, d_hi)
 
-    t = np.arange(N_FRAMES) * cfg.frame_period_s
+    t = chirp_times_s(cfg, N_FRAMES)
     r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath=breath)
-    ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
-    amps = np.vstack(
-        [np.full((1, N_FRAMES), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
-    )
-    X = range_fft(if_frames(cfg, ranges, amps, noise_std, rng))
+    ranges = np.vstack([np.full((1, len(t)), WALL_M), r])
+    amps = np.vstack([np.full((1, len(t)), two_way_amplitude(WALL_M, WALL_RCS_M2)), a])
+    x = if_frames(cfg, ranges, amps, noise_std, rng)
+    X = range_fft(average_chirps(x, cfg.chirps_per_frame))
     far = range_axis_m(cfg) >= R_MIN_M
     p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
     b = np.flatnonzero(far)[0] + np.argmax(p)
@@ -97,8 +103,16 @@ def main():
     ap.add_argument(
         "--overlap", action="store_true", help="person and pet ranges overlap"
     )
+    ap.add_argument(
+        "--chirps",
+        type=int,
+        default=1,
+        help="chirps averaged per frame",
+    )
     args = ap.parse_args()
-    cfg = ChirpConfig()
+    if args.chirps < 1:
+        ap.error("--chirps needs at least 1")
+    cfg = ChirpConfig(chirps_per_frame=args.chirps)
     breath = BREATH_OVERLAP if args.overlap else BREATH_SPLIT
     print("CFAR windows; read / drawn depth (median) and share within 1 mm")
     print("                            std          fitted sine   picked")

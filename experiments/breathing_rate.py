@@ -22,6 +22,7 @@ phase instead of a spectral peak, with the auto cut.
 had, breaths over time. The last columns are there for that: the same
 error for a rate read off the true chest range, without radar or noise,
 by the same spectral peak and by counting, which is the best each can do.
+Each frame is the mean of --chirps chirps; classifier.py takes 16.
 
     python experiments/breathing_rate.py
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 300
@@ -29,6 +30,7 @@ by the same spectral peak and by counting, which is the best each can do.
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
     python experiments/breathing_rate.py --phase-steps
     python experiments/breathing_rate.py --irregular --trials 300
+    python experiments/breathing_rate.py --chirps 16
 """
 
 import argparse
@@ -46,9 +48,15 @@ from energy_threshold import (
 
 from mmpresence.cfar import motion_cfar
 from mmpresence.fmcw import range_resolution_m
-from mmpresence.rangeproc import range_axis_m, range_fft, remove_static
+from mmpresence.rangeproc import (
+    average_chirps,
+    range_axis_m,
+    range_fft,
+    remove_static,
+)
 from mmpresence.sim import (
     ChirpConfig,
+    chirp_times_s,
     if_frames,
     irregular_breathing,
     two_way_amplitude,
@@ -79,7 +87,7 @@ def trial(
     rates_hz, depths_m = BREATH_SPLIT[kind]
     r0_m, rate_hz = peek.uniform(1.5, 5.0), peek.uniform(*rates_hz)
 
-    t = np.arange(N_FRAMES) * cfg.frame_period_s
+    t = chirp_times_s(cfg, N_FRAMES)
     breath_rng = None
     if breath_seed is not None:
         depth_m, phase_rad = peek.uniform(*depths_m), peek.uniform(0, 2 * np.pi)
@@ -94,11 +102,10 @@ def trial(
         )
         breath_rng = np.random.default_rng(breath_seed)
     r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath_rng=breath_rng)
-    ranges = np.vstack([np.full((1, N_FRAMES), WALL_M), r])
-    amps = np.vstack(
-        [np.full((1, N_FRAMES), two_way_amplitude(WALL_M, WALL_RCS_M2)), a]
-    )
-    X = range_fft(if_frames(cfg, ranges, amps, noise_std, rng))
+    ranges = np.vstack([np.full((1, len(t)), WALL_M), r])
+    amps = np.vstack([np.full((1, len(t)), two_way_amplitude(WALL_M, WALL_RCS_M2)), a])
+    x = if_frames(cfg, ranges, amps, noise_std, rng)
+    X = range_fft(average_chirps(x, cfg.chirps_per_frame))
     far = range_axis_m(cfg) >= R_MIN_M
     p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
     k = np.argmax(p)
@@ -110,7 +117,8 @@ def trial(
     count_hz = counted_rate_hz(X, b, dt)
     fired = motion_cfar(p, N_FRAMES, window_pfa).any()
     # 100 rad/m: a phase that follows the chest and never comes near a wrap
-    chest = np.exp(100j * (r[0] - r[0].mean()))[:, None]
+    chest_m = r[0, :: cfg.chirps_per_frame]
+    chest = np.exp(100j * (chest_m - chest_m.mean()))[:, None]
     chest_hz = breathing_rate_hz(chest, 0, dt, phase_steps=steps)
     chest_count_hz = counted_rate_hz(chest, 0, dt, lowpass_hz=None)
     bin_m = range_axis_m(cfg)[b]
@@ -153,8 +161,16 @@ def main():
     ap.add_argument(
         "--irregular", action="store_true", help="period and depth vary per breath"
     )
+    ap.add_argument(
+        "--chirps",
+        type=int,
+        default=1,
+        help="chirps averaged per frame",
+    )
     args = ap.parse_args()
-    cfg = ChirpConfig()
+    if args.chirps < 1:
+        ap.error("--chirps needs at least 1")
+    cfg = ChirpConfig(chirps_per_frame=args.chirps)
     bin_m = range_resolution_m(cfg.bandwidth_hz)
     print(
         "scene   noise  windows     n  chest  med bpm  <=1bpm"
