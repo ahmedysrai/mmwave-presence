@@ -70,17 +70,18 @@ N_FRAMES = 400
 def trial(
     cfg,
     kind,
-    noise_std,
+    noise_levels,
     rng,
     lowpass_hz,
     steps=False,
     window_pfa=0.01,
     breath_seed=None,
 ):
-    """(true range m, true rate Hz, estimate Hz, chosen bin m, CFAR fired,
-    estimate Hz after the low-pass, estimate Hz with the auto cut, counted
-    Hz, peak and counted Hz from the true chest range). breath_seed makes
-    the breaths irregular."""
+    """One row per noise level, all of the same scene and noise draw: (true
+    range m, true rate Hz, estimate Hz, chosen bin m, CFAR fired, estimate
+    Hz after the low-pass, estimate Hz with the auto cut, counted Hz, peak
+    and counted Hz from the true chest range). breath_seed makes the
+    breaths irregular."""
     # scene_targets draws range then rate first for a person or pet
     peek = np.random.default_rng()
     peek.bit_generator.state = rng.bit_generator.state
@@ -104,36 +105,33 @@ def trial(
     r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath_rng=breath_rng)
     ranges = np.vstack([np.full((1, len(t)), WALL_M), r])
     amps = np.vstack([np.full((1, len(t)), two_way_amplitude(WALL_M, WALL_RCS_M2)), a])
-    x = if_frames(cfg, ranges, amps, noise_std, rng)
-    X = range_fft(average_chirps(x, cfg.chirps_per_frame))
-    far = range_axis_m(cfg) >= R_MIN_M
-    p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
-    k = np.argmax(p)
-    first = np.flatnonzero(far)[0]
-    b, dt = first + k, cfg.frame_period_s
-    est_hz = breathing_rate_hz(X, b, dt, phase_steps=steps)
-    lp_hz = breathing_rate_hz(X, b, dt, lowpass_hz=lowpass_hz, phase_steps=steps)
-    auto_hz = breathing_rate_hz(X, b, dt, lowpass_hz="auto", phase_steps=steps)
-    count_hz = counted_rate_hz(X, b, dt)
-    fired = motion_cfar(p, N_FRAMES, window_pfa).any()
+    dt = cfg.frame_period_s
     # 100 rad/m: a phase that follows the chest and never comes near a wrap
     chest_m = r[0, :: cfg.chirps_per_frame]
     chest = np.exp(100j * (chest_m - chest_m.mean()))[:, None]
     chest_hz = breathing_rate_hz(chest, 0, dt, phase_steps=steps)
     chest_count_hz = counted_rate_hz(chest, 0, dt, lowpass_hz=None)
-    bin_m = range_axis_m(cfg)[b]
-    return (
-        r0_m,
-        rate_hz,
-        est_hz,
-        bin_m,
-        fired,
-        lp_hz,
-        auto_hz,
-        count_hz,
-        chest_hz,
-        chest_count_hz,
-    )
+    far = range_axis_m(cfg) >= R_MIN_M
+    rows = []
+    for x in if_frames(cfg, ranges, amps, noise_levels, rng):
+        X = range_fft(average_chirps(x, cfg.chirps_per_frame))
+        p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
+        b = np.flatnonzero(far)[0] + np.argmax(p)
+        rows.append(
+            (
+                r0_m,
+                rate_hz,
+                breathing_rate_hz(X, b, dt, phase_steps=steps),
+                range_axis_m(cfg)[b],
+                motion_cfar(p, N_FRAMES, window_pfa).any(),
+                breathing_rate_hz(X, b, dt, lowpass_hz=lowpass_hz, phase_steps=steps),
+                breathing_rate_hz(X, b, dt, lowpass_hz="auto", phase_steps=steps),
+                counted_rate_hz(X, b, dt),
+                chest_hz,
+                chest_count_hz,
+            )
+        )
+    return rows
 
 
 def summary(rows, bin_m, irregular):
@@ -179,23 +177,24 @@ def main():
         * args.irregular
     )
     for kind in ("person", "pet"):
-        for noise_std in args.noise:
-            seed = TEST_SEED[kind] + args.seed_offset
-            rng = np.random.default_rng(seed)
-            rows = np.array(
-                [
-                    trial(
-                        cfg,
-                        kind,
-                        noise_std,
-                        rng,
-                        args.lowpass,
-                        args.phase_steps,
-                        breath_seed=[seed, i] if args.irregular else None,
-                    )
-                    for i in range(args.trials)
-                ]
-            )
+        seed = TEST_SEED[kind] + args.seed_offset
+        rng = np.random.default_rng(seed)
+        windows = np.array(
+            [
+                trial(
+                    cfg,
+                    kind,
+                    args.noise,
+                    rng,
+                    args.lowpass,
+                    args.phase_steps,
+                    breath_seed=[seed, i] if args.irregular else None,
+                )
+                for i in range(args.trials)
+            ]
+        )
+        for j, noise_std in enumerate(args.noise):
+            rows = windows[:, j]
             for name, sel in [("all", slice(None)), ("CFAR", rows[:, 4] > 0)]:
                 print(
                     f"{kind:6s}  {noise_std:5.1f}  {name:7s}  "

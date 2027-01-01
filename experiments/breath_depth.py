@@ -55,9 +55,10 @@ R_MIN_M = 0.5
 N_FRAMES = 400
 
 
-def trial(cfg, kind, noise_std, rng, breath, window_pfa=0.01):
-    """(drawn depth m, CFAR fired, slips, depth m from the std, from the
-    fitted sine, picked by size)."""
+def trial(cfg, kind, noise_levels, rng, breath, window_pfa=0.01):
+    """One row per noise level, all of the same scene and noise draw: (drawn
+    depth m, CFAR fired, slips, depth m from the std, from the fitted sine,
+    picked by size)."""
     # scene_targets draws range, rate and depth first for a person or pet
     peek = np.random.default_rng()
     peek.bit_generator.state = rng.bit_generator.state
@@ -69,20 +70,24 @@ def trial(cfg, kind, noise_std, rng, breath, window_pfa=0.01):
     r, a = scene_targets(cfg, kind, t, rng, FAN_RCS_M2, breath=breath)
     ranges = np.vstack([np.full((1, len(t)), WALL_M), r])
     amps = np.vstack([np.full((1, len(t)), two_way_amplitude(WALL_M, WALL_RCS_M2)), a])
-    x = if_frames(cfg, ranges, amps, noise_std, rng)
-    X = range_fft(average_chirps(x, cfg.chirps_per_frame))
     far = range_axis_m(cfg) >= R_MIN_M
-    p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
-    b = np.flatnonzero(far)[0] + np.argmax(p)
-    rate_hz = breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto")
-    return (
-        depth_m,
-        motion_cfar(p, N_FRAMES, window_pfa).any(),
-        phase_slips(X, b, cfg.frame_period_s),
-        breath_depth_m(X, b, cfg),
-        breath_depth_m(X, b, cfg, line_hz=rate_hz),
-        picked_depth_m(X, b, cfg, rate_hz),
-    )
+    rows = []
+    for x in if_frames(cfg, ranges, amps, noise_levels, rng):
+        X = range_fft(average_chirps(x, cfg.chirps_per_frame))
+        p = np.mean(np.abs(remove_static(X)) ** 2, axis=0)[far]
+        b = np.flatnonzero(far)[0] + np.argmax(p)
+        rate_hz = breathing_rate_hz(X, b, cfg.frame_period_s, lowpass_hz="auto")
+        rows.append(
+            (
+                depth_m,
+                motion_cfar(p, N_FRAMES, window_pfa).any(),
+                phase_slips(X, b, cfg.frame_period_s),
+                breath_depth_m(X, b, cfg),
+                breath_depth_m(X, b, cfg, line_hz=rate_hz),
+                picked_depth_m(X, b, cfg, rate_hz),
+            )
+        )
+    return rows
 
 
 def summary(rows):
@@ -118,11 +123,12 @@ def main():
     print("                            std          fitted sine   picked")
     print("scene   noise  windows   n  ratio  <=1mm  ratio  <=1mm  ratio  <=1mm")
     for kind in ("person", "pet"):
-        for noise_std in args.noise:
-            rng = np.random.default_rng(TEST_SEED[kind] + args.seed_offset)
-            rows = np.array(
-                [trial(cfg, kind, noise_std, rng, breath) for _ in range(args.trials)]
-            )
+        rng = np.random.default_rng(TEST_SEED[kind] + args.seed_offset)
+        windows = np.array(
+            [trial(cfg, kind, args.noise, rng, breath) for _ in range(args.trials)]
+        )
+        for j, noise_std in enumerate(args.noise):
+            rows = windows[:, j]
             rows = rows[rows[:, 1] > 0]
             for name, sel in [("all", slice(None)), ("slips", rows[:, 2] > 0)]:
                 print(f"{kind:6s}  {noise_std:5.1f}  {name:7s}" + summary(rows[sel]))
