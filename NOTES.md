@@ -1688,3 +1688,44 @@ it is one of several sets tried on windows used many times over. It wants
 one count on a fresh offset.
 
 Empty rooms: 33 alarms in 3000, 4 named pet and 29 fan.
+
+## 2027-01-01
+
+`breathing_rate.py` and `breath_depth.py` average 16 chirps per frame now,
+like the classifier. `--chirps 1` gives the old output back. Both also
+simulate a window once for all noise levels, with the same counts as before.
+
+300 windows, offset 777, past CFAR, irregular breaths, within 1 breath a
+minute with the auto cut. n is how many windows CFAR flagged.
+
+                     1 chirp              4 chirps             16 chirps
+           noise     n  peak  counted     n  peak  counted     n  peak  counted
+    people   0.1   300  0.54     0.97   300  0.53     0.97   300  0.54     0.97
+             0.3   300  0.48     0.83   300  0.52     0.96   300  0.55     0.97
+             1.0   144  0.39     0.67   265  0.39     0.78   300  0.51     0.91
+             3.0    31  0.06     0.35    96  0.32     0.65   199  0.44     0.66
+    pets     0.1   294  0.28     0.75   300  0.34     0.96   300  0.40     0.97
+             0.3   155  0.23     0.57   240  0.23     0.68   300  0.36     0.88
+             1.0    18  0.06     0.11    73  0.18     0.41   165  0.31     0.64
+             3.0     2  0.00     0.00     3  0.00     0.00    48  0.12     0.27
+
+16 chirps take the noise down by 4, so 16 at noise 1.0 should look like 1 at
+0.25, and it does: people 0.91 there, between 0.97 and 0.83. The counted rate
+reaches what it gets on the true chest motion (0.97) for people up to 0.3 and
+for pets at 0.1. The peak cannot pass 0.55 on uneven breaths however little
+noise there is, which is the reason to count.
+
+The drawn scenes are not the same windows from one column to the next: more
+chirps use up more noise samples, so only the first window of each scene
+matches. The true-chest peak for pets moves between 0.34 and 0.39 from
+that alone, so differences of a few points mean nothing here.
+
+Steady breaths, plain peak with the auto cut: people 1.00 / 1.00 / 0.99 and
+pets 1.00 / 0.95 / 0.78 at 0.1 / 0.3 / 1.0 (one chirp: 1.00 / 0.95 / 0.85 and
+0.87 / 0.72 / 0.10). With `--phase-steps` the pets go to 1.00 / 1.00 / 0.94.
+
+Depth, same windows with steady breaths: pets with slips at 0.3 went from 44
+of 152 to 33 of 300, people at 1.0 from 96 of 141 to 75 of 300. Within 1 mm
+by the picked depth, people at 1.0 0.74 -> 0.96, pets at 1.0 0.48 -> 0.91.
+The pick still beats the fit on people and the std on pets, as with one
+chirp; its 3.5 mm split was not tuned again.

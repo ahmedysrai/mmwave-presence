@@ -93,8 +93,8 @@ level.
 **Low-pass before unwrapping.** Unwrapping assumes the phase moves less
 than $\pi$ between frames; a deep breath turns about 1.1 rad per frame,
 so noise can push a step over and slip the phase by $2\pi$. Filtering
-the bin first makes that rarer: at noise 1.0 the rate is within 1 breath
-a minute for 82 % of the people CFAR flags, against 53 % unfiltered. The
+the bin first makes that rarer: at noise 0.3 the rate is within 1 breath
+a minute for 95 % of the pets CFAR flags, against 70 % unfiltered. The
 cut is set per window at 1.5 times the bin's Doppler spread, clipped to
 1.5 to 4 Hz, because a pet does better with a narrow cut and a deep
 human breath needs a wide one.
@@ -218,7 +218,8 @@ level is the standard deviation of the white noise on each IF sample;
 its scale is arbitrary, so read 0.1, 0.3, 1.0 and 3.0 as easy, harder,
 hard and near the edge rather than as a distance or a wall. The
 classifier averages 16 chirps per frame and its tables were rerun on
-2026-12-31, when that became the default. The other scripts take one
+2026-12-31, when that became the default; `breathing_rate.py` and
+`breath_depth.py` followed on 2027-01-01. The other scripts take one
 chirp per frame, and their numbers are from 2026-12-22 unless dated
 otherwise. With one chirp, a person at noise 1.0 is seen when nearer than
 about 2.5 m and lost beyond 3.5 m (NOTES.md, 2026-11-19); with 16, CFAR
@@ -277,27 +278,31 @@ keeps 100 people at 0.1 and 49 at 1.0 (energy: 51). It fires on 2 of the
 comes from `python experiments/fan_spectrum.py`.
 
 The breathing rate, with the auto low-pass cut, is within 1 breath a
-minute of the simulated rate on CFAR-flagged windows for 100 % at 0.1,
-98 % at 0.3, 82 % at 1.0; pets 85 % at 0.1 and 79 % at 0.3.
-`python experiments/breathing_rate.py` (about 15 s). The auto cut was
-tuned on these windows; NOTES.md (2026-12-01) has it on held-out ones,
-from `--seed-offset 777`. This is the plain rate; `--phase-steps` gives
-the one the classifier uses. All of it holds for steady breathing only.
+minute of the simulated rate on CFAR-flagged windows for 100 % of people at
+0.1 and 0.3 and 99 % at 1.0; for pets it is 100, 95 and 78 %.
+`python experiments/breathing_rate.py --trials 300 --seed-offset 777`
+(about 2 min; the auto cut was tuned on the default seeds). This is the
+plain rate. `--phase-steps` gives the one the classifier uses, which is
+within 1 for 100 % at all three levels for people and 100, 100 and 94 %
+for pets. All of it holds for steady breathing only.
 
 With breaths that differ, counting them is much better than the peak.
 Within 1 breath a minute on flagged windows, `python
 experiments/breathing_rate.py --irregular --trials 300 --seed-offset 777`
-(about 40 s; the counting was tuned on the default seeds):
+(about 2 min; the counting was tuned on the default seeds):
 
 | noise | people, peak | people, counted | pets, peak | pets, counted |
 |------:|-------------:|----------------:|-----------:|--------------:|
-| 0.1   | 54 %         | 97 %            | 28 %       | 75 %          |
-| 0.3   | 48 %         | 83 %            | 23 %       | 57 %          |
-| 1.0   | 39 %         | 67 %            | 6 %        | 11 %          |
+| 0.1   | 54 %         | 97 %            | 40 %       | 97 %          |
+| 0.3   | 55 %         | 97 %            | 36 %       | 88 %          |
+| 1.0   | 51 %         | 91 %            | 31 %       | 64 %          |
 
-The last pet row is only 18 windows. On steady breathing (the same command
-without `--irregular`) the count is within 3 points of the peak for people,
-at 100, 97 and 88 %, and 2 to 4 points behind it for pets at 0.1 and 0.3.
+CFAR flags all 300 windows in every row but the last for pets, which is
+165. At noise 3.0 it still flags 199 of the people, and counting gets 66 %
+of those. With one chirp per frame (`--chirps 1`) the counted columns are
+97, 83 and 67 % for people and 75, 57 and 11 % for pets, out of fewer
+windows. On steady breathing (the same command without `--irregular`) the
+count and the peak are within 2 points of each other in all six cells.
 
 The classifier, gated by CFAR, on the default scene:
 
@@ -386,9 +391,10 @@ one bin, and every window holds at most one target anyway.
 
 The breathing rate from the spectral peak is poor when breaths differ: even
 on the simulated chest motion itself, with no radar and no noise, it is
-within 1 breath a minute for only 54 % of people and 35 % of pets. The
-counted rate gets 97 % of both there, so what it still loses behind the
-wall comes from noise and phase slips, and there more signal would help.
+within 1 breath a minute for only 55 % of people and 39 % of pets. The
+counted rate gets 97 and 98 % there. Behind the wall it reaches that for
+people up to noise 0.3; what it loses at 1.0, and on pets from 0.3, comes
+from noise and phase slips.
 Neither has met a sigh, a pause or a person who moves
 (`breathing_rate.py --irregular --trials 300 --seed-offset 777`, last
 columns).
@@ -442,21 +448,20 @@ everything past the gate is right already, it is 2136 against 2133 of 2149
 15 min each). `--plain-rate` runs the old features.
 
 The breath depth can be read in more than one way too. The std of the phase
-reads far pets with slips 1.3 to 2.6 times deep; a sine fitted at the
-rate reads them right but reads deep people with slips at 0.7 to 0.85 of
+reads far pets with slips 1.2 to 1.9 times deep; a sine fitted at the
+rate reads them at 0.9 but reads deep people with slips at 0.78 to 0.85 of
 their depth; `vitals.picked_depth_m` takes the fit below 3.5 mm and the
 std above, and reads both close: for windows with slips the median
-reading is 0.87 to 1.04 of the drawn depth, apart from the 13 pets at
-noise 1.0 on the default scene (`breath_depth.py --trials 300
---seed-offset 777`, with and without `--overlap`). As a classifier
-feature neither the fit nor the pick is ahead of the std on both scenes and
-both seed offsets (NOTES.md 2026-12-31), so the std stays in the tables,
-and the picked depth is the one to read when the depth itself is wanted.
+reading is 0.89 to 0.99 of the drawn depth (`breath_depth.py --trials 300
+--seed-offset 777`, with and without `--overlap`). With 16 chirps about 1
+pet window in 5 has a slip at noise 0.3 on the overlapping scene, fewer in
+every other row up to there, and a quarter to two fifths of all flagged
+windows have one at 1.0. As a classifier feature neither the fit nor the
+pick is ahead of the std on both scenes and both seed offsets (NOTES.md
+2026-12-31), so the std stays in the tables, and the picked depth is the
+one to read when the depth itself is wanted.
 
 ## Next steps
 
-- Read the breathing rate and depth from 16 averaged chirps too.
-  `breathing_rate.py` and `breath_depth.py` still take one per frame, so
-  their numbers are lower than the classifier's radar would give.
 - Count the counted rate against the phase-step rate again, on irregular
   breathing and a seed offset nothing has used.

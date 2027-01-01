@@ -15,12 +15,13 @@ Printed per scene and noise level: the windows, how many have a slip
 (vitals.phase_slips), and for each depth the median of read / drawn and
 the share within 1 mm, over all flagged windows and over the ones with a
 slip. --overlap draws the breaths from energy_threshold.BREATH_OVERLAP.
-Each frame is the mean of --chirps chirps; classifier.py takes 16.
+Each frame is the mean of --chirps chirps, 16 by default as in
+classifier.py.
 
     python experiments/breath_depth.py
     python experiments/breath_depth.py --trials 300 --seed-offset 777
     python experiments/breath_depth.py --overlap
-    python experiments/breath_depth.py --chirps 16
+    python experiments/breath_depth.py --chirps 1
 """
 
 import argparse
@@ -29,6 +30,7 @@ import numpy as np
 from energy_threshold import (
     BREATH_OVERLAP,
     BREATH_SPLIT,
+    DEFAULT_CHIRPS,
     FAN_RCS_M2,
     TEST_SEED,
     WALL_M,
@@ -111,8 +113,8 @@ def main():
     ap.add_argument(
         "--chirps",
         type=int,
-        default=1,
-        help="chirps averaged per frame",
+        default=DEFAULT_CHIRPS,
+        help="chirps averaged per frame (default 16)",
     )
     args = ap.parse_args()
     if args.chirps < 1:

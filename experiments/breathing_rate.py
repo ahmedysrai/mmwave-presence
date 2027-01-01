@@ -22,7 +22,8 @@ phase instead of a spectral peak, with the auto cut.
 had, breaths over time. The last columns are there for that: the same
 error for a rate read off the true chest range, without radar or noise,
 by the same spectral peak and by counting, which is the best each can do.
-Each frame is the mean of --chirps chirps; classifier.py takes 16.
+Each frame is the mean of --chirps chirps, 16 by default as in
+classifier.py.
 
     python experiments/breathing_rate.py
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 300
@@ -30,7 +31,7 @@ Each frame is the mean of --chirps chirps; classifier.py takes 16.
     python experiments/breathing_rate.py --noise 0.3 1.0 --trials 200 --seed-offset 777
     python experiments/breathing_rate.py --phase-steps
     python experiments/breathing_rate.py --irregular --trials 300
-    python experiments/breathing_rate.py --chirps 16
+    python experiments/breathing_rate.py --chirps 1
 """
 
 import argparse
@@ -39,6 +40,7 @@ import numpy as np
 from energy_threshold import (
     BREATH_CV,
     BREATH_SPLIT,
+    DEFAULT_CHIRPS,
     FAN_RCS_M2,
     TEST_SEED,
     WALL_M,
@@ -162,8 +164,8 @@ def main():
     ap.add_argument(
         "--chirps",
         type=int,
-        default=1,
-        help="chirps averaged per frame",
+        default=DEFAULT_CHIRPS,
+        help="chirps averaged per frame (default 16)",
     )
     args = ap.parse_args()
     if args.chirps < 1:

@@ -57,12 +57,10 @@ The breathing rate is read from the phase of the chest's range bin by
 counting breaths: the turning points of the phase, over the time between
 the first and the last. For people that CFAR finds, with the period and
 depth changing from breath to breath as measured in resting adults, it is
-within 1 breath a minute 97 % of the time at noise 0.1, 83 % at 0.3 and
-67 % at 1.0. The highest peak of the phase spectrum gets 54, 48 and 39 %
-on the same windows, because uneven breaths have no single spectral line.
-When people breathe perfectly steadily the two are within 3 points of each
-other. These rates are read from one chirp per frame, not the average of
-16.
+within 1 breath a minute 97 % of the time at noise 0.1 and 0.3 and 91 %
+at 1.0. The highest peak of the phase spectrum gets 54, 55 and 51 % on the
+same windows, because uneven breaths have no single spectral line. When
+people breathe perfectly steadily both get 99 % or more.
 
 A fan is told apart by its Doppler spectrum. The blades flash past much
 faster than the 20 Hz frame rate can follow, so their echo aliases over
@@ -87,7 +85,7 @@ python experiments/classifier.py --overlap --rcs --rcs-overlap --by-rcs --plot
 python experiments/classifier.py --empty 3000
 
 python experiments/energy_threshold.py   # motion only, one chirp per frame, about 1 min
-# the breathing rate, about 40 s
+# the breathing rate, about 2 min
 python experiments/breathing_rate.py --irregular --trials 300 --seed-offset 777
 python experiments/fan_spectrum.py       # the Doppler figure, about 15 s
 ```

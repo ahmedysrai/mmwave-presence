@@ -115,6 +115,8 @@ BREATH_OVERLAP = {
 }
 # RCS range in dBsm per scene, drawn per window when rcs_db is given
 RCS_OVERLAP = {"person": (-10.0, 0.0), "pet": (-20.0, -5.0)}
+# per frame, averaged, where a script does that; NOTES 12-30 has 1, 4 and 16
+DEFAULT_CHIRPS = 16
 # test seed per scene; person and empty keep the seeds of the 2026-11-19 run
 TEST_SEED = {"empty": 3, "person": 2, "pet": 4, "fan": 5}
 

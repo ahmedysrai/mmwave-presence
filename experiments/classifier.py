@@ -137,6 +137,7 @@ import numpy as np
 from energy_threshold import (
     BREATH_OVERLAP,
     BREATH_SPLIT,
+    DEFAULT_CHIRPS,
     FAN_RCS_M2,
     RCS_OVERLAP,
     TEST_SEED,
@@ -174,7 +175,6 @@ from mmpresence.vitals import (
 )
 
 SCENES = ["empty", "person", "pet", "fan"]
-DEFAULT_CHIRPS = 16  # per frame, averaged; NOTES 12-30 has 1, 4 and 16
 FEATURES = [
     "peak dB",
     "score dB",
