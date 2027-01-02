@@ -1740,3 +1740,27 @@ windows right on the hardest scene with p < 0.05 and not fewer on the
 default scene with p < 0.05. Steady breaths are counted too and have to
 pass the second test on both scenes, since the tables in the README are on
 steady breaths. One run, whatever it says.
+
+Right past the gate (only phase steps right / only this one right, p):
+
+                       flagged  phase steps  counted             no rate
+    irregular breaths
+      default scene    2146     2121         2111 (19/9 .09)     2096 (31/6 <.001)
+      hardest scene    2155     2017         2021 (21/25 .66)    2013 (33/29 .70)
+    steady breaths
+      default scene    2148     2132         2134 (3/5 .73)      2123 (12/3 .04)
+      hardest scene    2152     2031         2027 (15/11 .56)    2018 (29/16 .07)
+
+Not adopted: it fails the first test. The 25 windows it gained on the
+hardest scene at offset 777 are 4 here. The models are the same ones as on
+12-31, fitted on the same windows, so only the counted windows changed, and
+p = 0.002 from one of several sets on windows used that often was worth
+less than it looked.
+
+With irregular breaths, where it gains is pets at noise 0.1 on the hardest
+scene, 278 -> 285 (1/8, p .04), and where it loses is people at 1.0 on both
+scenes, 294 -> 290 and 264 -> 258. Neither is much for 18 rows of counts.
+
+Dropping the rate altogether costs 25 windows on the default scene, 20 of
+them people at noise 1.0 (294 -> 274), and next to nothing on the hardest.
+Having a rate matters a little; which of the two it is does not.

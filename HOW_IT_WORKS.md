@@ -408,16 +408,17 @@ default scene (steady: 2124 of 2138) and 1963 of 2133 on the hardest
 `--irregular` for both, with `--overlap --rcs --rcs-overlap` for the
 hardest scene (about 15 min each).
 
-The counted rate, which reads uneven breaths far better, may help a little
-there. With irregular breaths throughout, putting it in place of the
-phase-step rate gives 1984 instead of 1959 on the hardest scene (paired
-test, p = 0.002), but 2116 instead of 2121 on the default one (p = 0.23),
-and with steady breaths it makes no difference on either. With one chirp
-per frame the gain on the hardest scene was within chance, so it needs a
-count on fresh windows before the default changes. With no rate at all
-the counts are 2099 and 1962. `python experiments/classifier.py --trials
-300 --irregular --compare rates`, with `--overlap --rcs --rcs-overlap` for
-the hardest scene (about 15 min each).
+The counted rate reads uneven breaths far better, but does not help the
+classifier. Put in place of the phase-step rate, with irregular breaths
+throughout, it gets 2021 windows right instead of 2017 on the hardest scene
+(paired test, p = 0.66) and 2111 instead of 2121 on the default one
+(p = 0.09), of 2155 and 2146 past the gate. On seed offset 777 it had
+looked better on the hardest scene, 1984 against 1959 with p = 0.002, as
+one of several sets tried there; offset 2331 was new, and the rule for
+adopting it was fixed before the run (NOTES.md, 2027-01-02). With no rate
+at all the counts are 2013 and 2096. `python experiments/classifier.py
+--trials 300 --irregular --compare rates --seed-offset 2331`, with
+`--overlap --rcs --rcs-overlap` for the hardest scene (about 15 min each).
 
 The kernel softmax was picked over the linear one on the same simulator
 it was fitted on, which suits a flexible model more than a simple one. On
@@ -463,5 +464,5 @@ one to read when the depth itself is wanted.
 
 ## Next steps
 
-- Count the counted rate against the phase-step rate again, on irregular
-  breathing and a seed offset nothing has used.
+- Add phase noise to the simulator and see how much of the gain from
+  averaging 16 chirps is left.
