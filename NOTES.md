@@ -1729,3 +1729,14 @@ of 152 to 33 of 300, people at 1.0 from 96 of 141 to 75 of 300. Within 1 mm
 by the picked depth, people at 1.0 0.74 -> 0.96, pets at 1.0 0.48 -> 0.91.
 The pick still beats the fit on people and the std on pets, as with one
 chirp; its 3.5 mm split was not tuned again.
+
+## 2027-01-02
+
+The counted rate against the phase-step rate, once more. The rule, written
+before the run: fit on offset 0 as always, count on offset 2331, which
+nothing has used, 300 windows, 16 chirps, `--compare rates`. The counted
+rate becomes the default only if, with irregular breaths, it gets more
+windows right on the hardest scene with p < 0.05 and not fewer on the
+default scene with p < 0.05. Steady breaths are counted too and have to
+pass the second test on both scenes, since the tables in the README are on
+steady breaths. One run, whatever it says.
